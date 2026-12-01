@@ -1,13 +1,13 @@
 // src/pages/dashboard/UniversityNoticesPage.jsx
 import { useState, useMemo } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion as Motion, AnimatePresence } from "framer-motion"
 import { Bell, ExternalLink, Search, X, RefreshCw, AlertCircle } from "lucide-react"
-import { fetchUniversityNotices } from "@/services/university/noticesService"
 import { useAcademicIdentity } from "@/hooks/useAcademicIdentity"
+import { useUniversityNotices } from "@/hooks/useUniversityNotices"
 import { BackButton } from "@/components"
 
 const CATEGORIES = ["All", "Examination", "Event", "Admission", "Recruitment", "Tender", "General"]
+const EMPTY_NOTICES = []
 
 const COLORS = {
   Examination: "bg-cyan-500/10 border-cyan-500/20 text-cyan-400",
@@ -44,21 +44,15 @@ export default function UniversityNoticesPage() {
   const noticesUrl     = identity?.university?.noticesUrl
   const universityName = identity?.university?.name
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey:  ["university-notices", universityId],
-    queryFn:   () => fetchUniversityNotices({ universityId, noticesUrl }),
-    enabled:   !!universityId && !!noticesUrl,
-    staleTime: 1000 * 60 * 30,
-    retry: 1,
-  })
+  const { data, isLoading, error, refetch, isFetching } = useUniversityNotices(universityId, noticesUrl)
 
-  const all = data?.notices ?? []
-  const usingFallback = Boolean(data?.fallbackReason)
+  const all = data?.notices ?? EMPTY_NOTICES
+  const usingFallback = Boolean(data?.stale)
 
   const filtered = useMemo(() => {
     let list = activeCategory === "All" ? all : all.filter(n => n.category === activeCategory)
     if (search.trim()) {
-      const q = search.toLowerCase()
+      const q = search.trim().toLowerCase()
       list = list.filter(n => n.title.toLowerCase().includes(q))
     }
     return list
@@ -75,7 +69,7 @@ export default function UniversityNoticesPage() {
       <BackButton to="/dashboard" label="Overview" />
 
       {/* Header */}
-      <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+      <Motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
         className="flex items-start justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
@@ -109,7 +103,7 @@ export default function UniversityNoticesPage() {
             </a>
           )}
         </div>
-      </motion.div>
+      </Motion.div>
 
       {/* Search */}
       <div className="relative">
@@ -149,7 +143,7 @@ export default function UniversityNoticesPage() {
       </div>
 
       {/* Notices list */}
-      {usingFallback && !isLoading && (
+      {usingFallback && all.length > 0 && (
         <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700">
           Live notices are temporarily unavailable. Showing cached results.
         </div>
@@ -164,7 +158,7 @@ export default function UniversityNoticesPage() {
             </div>
           ))}
         </div>
-      ) : error ? (
+      ) : error || (usingFallback && all.length === 0) ? (
         <div className="flex flex-col items-center justify-center py-16 rounded-2xl
                         border border-dashed border-destructive/30 gap-3">
           <AlertCircle size={20} className="text-destructive/50" />
@@ -184,11 +178,11 @@ export default function UniversityNoticesPage() {
         </div>
       ) : (
         <AnimatePresence mode="wait">
-          <motion.div key={`${activeCategory}-${search}`}
+          <Motion.div key={`${activeCategory}-${search}`}
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }} className="space-y-2">
             {filtered.map((notice, i) => (
-              <motion.div key={i}
+              <Motion.div key={i}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.03, duration: 0.25 }}
                 className="group relative rounded-2xl border border-border/60 bg-card/60
@@ -217,9 +211,9 @@ export default function UniversityNoticesPage() {
                     </a>
                   )}
                 </div>
-              </motion.div>
+              </Motion.div>
             ))}
-          </motion.div>
+          </Motion.div>
         </AnimatePresence>
       )}
 

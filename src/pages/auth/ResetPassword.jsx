@@ -19,6 +19,14 @@ const ResetPassword = () => {
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState(false)
 
+  useEffect(() => {
+    const meta = document.createElement("meta")
+    meta.name = "robots"
+    meta.content = "noindex, nofollow"
+    document.head.appendChild(meta)
+    return () => meta.remove()
+  }, [])
+
   // Invalid link guard
   if (!userId || !secret) {
     return (
@@ -71,14 +79,6 @@ const ResetPassword = () => {
       setLoading(false)
     }
   }
-
-  useEffect(() => {
-    const meta = document.createElement("meta")
-    meta.name = "robots"
-    meta.content = "noindex, nofollow"
-    document.head.appendChild(meta)
-    return () => document.head.removeChild(meta) // cleanup on unmount
-  }, [])
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4

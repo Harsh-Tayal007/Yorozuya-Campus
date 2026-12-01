@@ -1,11 +1,10 @@
 // src/components/dashboard/UniversityNoticesWidget.jsx
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useQuery } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion as Motion, AnimatePresence } from "framer-motion"
 import { Bell, ExternalLink, ArrowUpRight, RefreshCw, AlertCircle } from "lucide-react"
-import { fetchUniversityNotices } from "@/services/university/noticesService"
 import { useAcademicIdentity } from "@/hooks/useAcademicIdentity"
+import { useUniversityNotices } from "@/hooks/useUniversityNotices"
 import SpotlightCard from "@/components/ui/SpotlightCard"
 
 const CATEGORIES = ["All", "Examination", "Event", "Admission", "Recruitment", "Tender", "General"]
@@ -46,13 +45,7 @@ export default function UniversityNoticesWidget() {
   const noticesUrl     = identity?.university?.noticesUrl
   const universityName = identity?.university?.name
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey:  ["university-notices", universityId],
-    queryFn:   () => fetchUniversityNotices({ universityId, noticesUrl }),
-    enabled:   !!universityId && !!noticesUrl,
-    staleTime: 1000 * 60 * 30,
-    retry: 1,
-  })
+  const { data, isLoading, error, refetch, isFetching } = useUniversityNotices(universityId, noticesUrl)
 
   // Don't render if university has no noticesUrl
   if (!noticesUrl) return null
@@ -60,7 +53,7 @@ export default function UniversityNoticesWidget() {
   const all      = data?.notices ?? []
   const filtered = activeCategory === "All" ? all : all.filter(n => n.category === activeCategory)
   const preview  = filtered.slice(0, 5)
-  const usingFallback = Boolean(data?.fallbackReason)
+  const usingFallback = Boolean(data?.stale)
 
   return (
     <SpotlightCard
@@ -86,7 +79,8 @@ export default function UniversityNoticesWidget() {
         <div className="flex items-center gap-1.5">
           <button onClick={() => refetch()} disabled={isFetching}
             className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground
-                       hover:bg-muted/40 transition-all active:scale-95" title="Refresh">
+                       hover:bg-muted/40 transition-all active:scale-95"
+            aria-label="Refresh university notices" title="Refresh">
             <RefreshCw size={12} className={isFetching ? "animate-spin" : ""} />
           </button>
           <button onClick={() => navigate("/dashboard/notices")}
@@ -113,7 +107,7 @@ export default function UniversityNoticesWidget() {
 
       {/* Content */}
       <div className="px-4 py-3">
-        {usingFallback && !isLoading && (
+        {usingFallback && all.length > 0 && (
           <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-600">
             Live notices are temporarily unavailable. Showing cached results.
           </div>
@@ -128,7 +122,7 @@ export default function UniversityNoticesWidget() {
               </div>
             ))}
           </div>
-        ) : error ? (
+        ) : error || (usingFallback && all.length === 0) ? (
           <div className="flex items-center gap-2 py-4 text-destructive/70">
             <AlertCircle size={14} />
             <p className="text-xs">Failed to load.{" "}
@@ -141,12 +135,12 @@ export default function UniversityNoticesWidget() {
           </p>
         ) : (
           <AnimatePresence mode="wait">
-            <motion.div key={activeCategory}
+            <Motion.div key={activeCategory}
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={{ duration: 0.15 }}
               className="divide-y divide-border/30">
               {preview.map((notice, i) => (
-                <motion.div key={i}
+                <Motion.div key={i}
                   initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: i * 0.04 }}
                   className="py-2.5 group">
@@ -164,15 +158,16 @@ export default function UniversityNoticesWidget() {
                     </div>
                     {notice.url && (
                       <a href={notice.url} target="_blank" rel="noopener noreferrer"
+                        aria-label={`Open notice: ${notice.title}`}
                         className="shrink-0 p-1 rounded-md text-muted-foreground/50
                                    hover:text-foreground hover:bg-muted/40 transition-all active:scale-90">
                         <ExternalLink size={11} />
                       </a>
                     )}
                   </div>
-                </motion.div>
+                </Motion.div>
               ))}
-            </motion.div>
+            </Motion.div>
           </AnimatePresence>
         )}
 

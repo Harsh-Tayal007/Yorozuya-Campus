@@ -219,13 +219,13 @@ const PRESETS = [
 ]
 
 function SubjectAnalytics({ sessions, roster, recordMap }) {
-  if (sessions.length === 0 || roster.length === 0) return null
-
   // ── Filter state ────────────────────────────────────────────────────────────
   const [preset, setPreset] = useState("All time")
   const [fromDate, setFromDate] = useState("")
   const [toDate, setToDate] = useState("")
   const [showRange, setShowRange] = useState(false)
+
+  if (sessions.length === 0 || roster.length === 0) return null
 
   // ── Compute filtered sessions ───────────────────────────────────────────────
   const filteredSessions = sessions.filter(s => {

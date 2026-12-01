@@ -31,7 +31,6 @@ const ICONS = {
   pixelTestimonials: MonitorSmartphone,
   glareHover: Sparkles,
   animatedFaq: Laptop2,
-  animatedFaq: Laptop2,
   darkMode: Moon,
   mascotEnabled: Cat,
 }

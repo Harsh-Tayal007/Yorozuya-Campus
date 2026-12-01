@@ -139,6 +139,20 @@ npm run dev
 ```
 ---
 
+### University notices Worker
+
+The dashboard calls `VITE_NOTICES_WORKER_URL`. The Worker uses Appwrite's
+`university_notices` collection to share the last successful scrape. Set
+`JC_BOSE_UNIVERSITY_ID` to the university document ID for the target Appwrite project.
+Set `APPWRITE_API_KEY` as a Worker secret with `documents.read` and `documents.write`
+so successful scrapes can refresh the shared cache.
+
+```sh
+node --test workers/university-notices/index.test.js
+wrangler secret put APPWRITE_API_KEY --config workers/university-notices/wrangler.toml
+wrangler deploy --config workers/university-notices/wrangler.toml --keep-vars
+```
+
 # Project Vision
 
 The goal of Unizuya is to become a complete digital campus platform where students can manage academics, collaborate, and stay organized without switching between multiple apps.

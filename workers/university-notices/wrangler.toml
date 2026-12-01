@@ -1,0 +1,17 @@
+name = "university-notices"
+main = "index.js"
+compatibility_date = "2024-01-01"
+
+[placement]
+# Keep the Worker close to the university site in India.
+region = "aws:ap-south-1"
+
+[vars]
+APPWRITE_ENDPOINT     = "https://sfo.cloud.appwrite.io/v1"
+APPWRITE_PROJECT_ID   = "695ddb2e00385765c668"
+DATABASE_ID           = "695e62c4000049ee04de"
+JC_BOSE_UNIVERSITY_ID = "6969f5a70037495b35ac"
+NOTICES_COLLECTION_ID = "university_notices"
+CACHE_TTL_HOURS       = "6"
+ALLOWED_ORIGIN        = "*"
+# Set APPWRITE_API_KEY with documents.read and documents.write via Wrangler secrets.
