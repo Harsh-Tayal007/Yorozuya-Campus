@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, useMemo } from "react"
 import { useReplies } from "@/hooks/useReplies"
 import useAuthorRoles from "@/hooks/useAuthorRolesHook"
 import useThreadVotes from "@/hooks/useThreadVotes"  // ← new
@@ -10,7 +10,7 @@ export const RepliesProvider = ({ threadId, pinnedReplyId, children }) => {
   const authorRoles  = useAuthorRoles(repliesState.replies)
 
   // ── Batch fetch all votes in ONE request ──────────────────────────────────
-  const allReplyIds = Object.keys(repliesState.replies?.byId ?? {})
+  const allReplyIds = useMemo(() => Object.keys(repliesState.replies.byId), [repliesState.replies.byId])
   const { votesMap, updateVote } = useThreadVotes(allReplyIds)  // ← new
 
   return (

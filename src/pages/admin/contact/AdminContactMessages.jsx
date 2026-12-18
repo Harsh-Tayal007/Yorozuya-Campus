@@ -432,25 +432,23 @@ export default function AdminContactMessages() {
   const [updating, setUpdating] = useState(false)
   const [adminNote, setAdminNote] = useState("")
 
-  useEffect(() => { loadMessages() }, [])
-
   useEffect(() => {
     if (selectedMessage) setAdminNote(selectedMessage.admin_note || "")
   }, [selectedMessage])
 
-  async function loadMessages() {
-    setLoading(true)
-    setError("")
-    try {
-      const data = await fetchContactMessages()
+  useEffect(() => {
+    let cancelled = false
+    fetchContactMessages().then(data => {
+      if (cancelled) return
       setMessages(data)
-      if (!selectedMessage && data.length > 0) setSelectedMessage(data[0])
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
+      setSelectedMessage(data[0] ?? null)
+    }).catch(err => {
+      if (!cancelled) setError(err.message || "Could not load messages.")
+    }).finally(() => {
+      if (!cancelled) setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [])
 
   async function handleStatusChange(messageId, newStatus) {
     setUpdating(true)

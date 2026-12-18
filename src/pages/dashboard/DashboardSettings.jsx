@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react"
+import React, { useState, useRef, useEffect, useCallback } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/context/AuthContext"
 import { useSearchParams } from "react-router-dom"
@@ -861,12 +861,12 @@ const AcademicTab = ({ user, completeAcademicProfile, queryClient }) => {
   useEffect(() => {
     const prev = prevUniRef.current; prevUniRef.current = universityId
     if (prev !== universityId && universityId !== (user?.universityId || "")) { setProgramId(""); setBranchId("") }
-  }, [universityId])
+  }, [universityId, user?.universityId])
 
   useEffect(() => {
     const prev = prevProgramRef.current; prevProgramRef.current = programId
     if (prev !== programId && programId !== (user?.programId || "")) { setBranchId("") }
-  }, [programId])
+  }, [programId, user?.programId])
 
   const canSave = isTeacher
     ? academicDirty && !!universityId
@@ -1516,9 +1516,16 @@ const MascotTab = () => {
   const [cachedAssets, setCachedAssets] = useState([])
   const [cacheLoading, setCacheLoading] = useState(true)
 
+  const loadCache = useCallback(() => {
+    return AssetCacheManager.getCachedAssets().then(assets => {
+      setCachedAssets(assets)
+      setCacheLoading(false)
+    })
+  }, [])
+
   useEffect(() => {
     loadCache()
-    
+
     // Sync local toggle UI with global UIController state (e.g. when Ctrl+M is pressed)
     const onSync = () => {
       const p = readMascotPrefs()
@@ -1537,25 +1544,20 @@ const MascotTab = () => {
       window.removeEventListener("mascot-state-sync", onSync)
       window.removeEventListener("mascot-permanent-disable", onPermanentDisable)
     }
-  }, [])
-
-  const loadCache = async () => {
-    setCacheLoading(true)
-    const assets = await AssetCacheManager.getCachedAssets()
-    setCachedAssets(assets)
-    setCacheLoading(false)
-  }
+  }, [loadCache, setUserPref])
 
   const handleDeleteAsset = async (url) => {
     await AssetCacheManager.deleteAsset(url)
-    loadCache()
+    setCacheLoading(true)
+    await loadCache()
     toast.success("Asset removed from local storage")
   }
 
   const handleClearCache = async () => {
     if (window.confirm("Clear all downloaded mascot assets from local storage? They will be downloaded again when needed.")) {
       await AssetCacheManager.clearAll()
-      loadCache()
+      setCacheLoading(true)
+      await loadCache()
       toast.success("Mascot cache cleared")
     }
   }

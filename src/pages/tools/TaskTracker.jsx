@@ -377,20 +377,25 @@ function PdfPreviewModal({ tasks, onClose }) {
 
   useEffect(() => {
     let url;
+    let cancelled = false;
     (async () => {
       try {
         const doc = await exportTasksPDF(tasks);
+        if (cancelled) return;
         const blob = doc.output("blob");
         url = URL.createObjectURL(blob);
         setPdfUrl(url);
       } catch(e) {
         console.error(e);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-    return () => { if (url) URL.revokeObjectURL(url); };
-  }, []);
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [tasks]);
 
   const handleDownload = async () => {
     const doc = await exportTasksPDF(tasks);

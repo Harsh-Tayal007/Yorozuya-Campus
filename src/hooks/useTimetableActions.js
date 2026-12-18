@@ -1,5 +1,5 @@
 // src/hooks/useTimetableActions.js
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect, useRef } from "react"
 import { useTimetableStore, SUBJECT_COLORS } from "@/stores/useTimetableStore"
 import { exportTimetablePDF, exportTimetableImage } from "@/utils/timetableExport"
 import { uid } from "@/utils/timetableHelpers"
@@ -10,10 +10,11 @@ import { uid } from "@/utils/timetableHelpers"
  */
 export function useTimetableActions() {
   const store = useTimetableStore()
-  const { save, saveAsNew, addSubject, applyAIScan, name, activeDays } = store
+  const { saving, save, saveAsNew, addSubject, applyAIScan, name, activeDays } = store
 
   // ── Save state ──────────────────────────────────────────────────────────────
-  const [saving,      setSaving]      = useState(false)
+  const savedTimer = useRef(null)
+  useEffect(() => () => clearTimeout(savedTimer.current), [])
   const [saved,       setSaved]       = useState(false)
   const [saveError,   setSaveError]   = useState("")
   const [saveNewName, setSaveNewName] = useState("")
@@ -29,7 +30,8 @@ export function useTimetableActions() {
     const res = await save()
     if (res.success) {
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      clearTimeout(savedTimer.current)
+      savedTimer.current = setTimeout(() => setSaved(false), 2500)
     } else {
       setSaveError(res.error || "Save failed")
     }

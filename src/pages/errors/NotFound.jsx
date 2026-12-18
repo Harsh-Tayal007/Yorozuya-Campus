@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { SearchX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
@@ -20,17 +20,19 @@ const NotFound = () => {
   const normalizedRadius = radius - stroke * 0.5
   const circumference = normalizedRadius * 2 * Math.PI
   const [progress, setProgress] = useState(0)
+  const elapsedRef = useRef(0)
   const strokeDashoffset = circumference * (1 - progress)
 
   useEffect(() => {
     let animationFrame
     let startTime
-    let elapsedBeforePause = progress * TOTAL_SECONDS * 1000
+    const elapsedBeforePause = elapsedRef.current
 
     const animate = (timestamp) => {
       if (!startTime) startTime = timestamp
       const elapsed = timestamp - startTime + elapsedBeforePause
       const newProgress = Math.min(elapsed / (TOTAL_SECONDS * 1000), 1)
+      elapsedRef.current = elapsed
       setProgress(newProgress)
       setSeconds(Math.ceil(TOTAL_SECONDS * (1 - newProgress)))
       if (newProgress < 1 && !paused) {
@@ -42,7 +44,7 @@ const NotFound = () => {
 
     if (!paused) animationFrame = requestAnimationFrame(animate)
     return () => cancelAnimationFrame(animationFrame)
-  }, [paused])
+  }, [navigate, paused])
 
   const cancelRedirect = () => setPaused(true)
 

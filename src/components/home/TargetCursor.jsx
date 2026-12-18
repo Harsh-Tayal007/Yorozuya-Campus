@@ -49,6 +49,7 @@ const TargetCursor = ({
     }
 
     const cursor = cursorRef.current;
+    const strength = activeStrengthRef.current;
     cornersRef.current = cursor.querySelectorAll('.target-cursor-corner');
 
     let activeTarget = null;
@@ -255,13 +256,17 @@ const TargetCursor = ({
       if (activeTarget) {
         cleanupTarget(activeTarget);
       }
+      clearTimeout(resumeTimeout);
       spinTl.current?.kill();
+      gsap.killTweensOf(cursor);
+      gsap.killTweensOf(strength);
+      gsap.killTweensOf(cursor.querySelectorAll('.target-cursor-corner'));
       document.body.style.cursor = originalCursor;
       const globalStyle = document.getElementById('target-cursor-global-style');
       if (globalStyle) globalStyle.remove();
       isActiveRef.current = false;
       targetCornerPositionsRef.current = null;
-      activeStrengthRef.current.current = 0;
+      strength.current = 0;
     };
   }, [targetSelector, spinDuration, moveCursor, constants, hideDefaultCursor, isMobile, hoverDuration, parallaxOn]);
 

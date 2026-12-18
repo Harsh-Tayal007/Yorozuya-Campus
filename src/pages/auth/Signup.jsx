@@ -63,27 +63,36 @@ const Signup = () => {
 
   useEffect(() => {
     if (!signupData.universityId) return
+    let cancelled = false
     getUniversities().then(list => {
+      if (cancelled) return
       const u = list.find(u => u.$id === signupData.universityId)
       if (u) setUniversityName(u.name)
     }).catch(() => {})
+    return () => { cancelled = true }
   }, [signupData.universityId])
 
   useEffect(() => {
     if (!signupData.programId || !signupData.universityId) return
+    let cancelled = false
     getProgramsByUniversity(signupData.universityId).then(list => {
+      if (cancelled) return
       const p = list.find(p => p.$id === signupData.programId)
       if (p) setProgramName(p.name)
     }).catch(() => {})
-  }, [signupData.programId])
+    return () => { cancelled = true }
+  }, [signupData.programId, signupData.universityId])
 
   useEffect(() => {
     if (!signupData.branchId || !signupData.programId) return
+    let cancelled = false
     getBranchesByProgram(signupData.programId).then(list => {
+      if (cancelled) return
       const b = list.find(b => b.$id === signupData.branchId)
       if (b) setBranchName(b.name)
     }).catch(() => {})
-  }, [signupData.branchId])
+    return () => { cancelled = true }
+  }, [signupData.branchId, signupData.programId])
 
   const { completeSignup } = useAuth()
   const navigate = useNavigate()

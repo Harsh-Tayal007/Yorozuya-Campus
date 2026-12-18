@@ -18,18 +18,23 @@ export const useReplies = (threadId) => {
   //     refetchOnWindowFocus: false, // When you switch tabs and come back: React Query → fetch new replies
   //   });
 
-  const { data: replies = { byId: {}, children: { null: [] } }, isLoading } =
-    useQuery({
-      queryKey: ["replies", threadId],
-      queryFn: async () => {
-        const data = await fetchRepliesByThread(threadId);
-        return normalizeReplies(data);
-      },
-      enabled: !!threadId,
-    });
+  const {
+    data: replies = { byId: {}, children: { null: [] } },
+    isLoading, isLoadingError, isPending, isPaused, refetch,
+  } = useQuery({
+    queryKey: ["replies", threadId],
+    queryFn: async () => {
+      const data = await fetchRepliesByThread(threadId);
+      return normalizeReplies(data);
+    },
+    enabled: !!threadId,
+  });
 
   return {
     replies,
     isLoading,
+    isLoadingError,
+    offline: isPending && isPaused,
+    refetch,
   };
 };

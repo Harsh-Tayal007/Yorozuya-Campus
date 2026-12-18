@@ -312,9 +312,10 @@ export default function ResourcesList({ resources, setResources, onEdit }) {
 
   useEffect(() => {
     if (!resources?.length) return
-    const toFetch = resources.filter(r => r.fileId && !fileSizeMap[r.fileId] && r.type === "pdf")
+    const toFetch = resources.filter(r => r.fileId && fileSizeMap[r.fileId] == null && r.type === "pdf")
     if (!toFetch.length) return
 
+    let cancelled = false
     Promise.all(toFetch.map(async r => {
       try {
         const meta = await getFileMetadata(r.fileId, r.storageProvider, "resource", r.bucketId)
@@ -323,11 +324,14 @@ export default function ResourcesList({ resources, setResources, onEdit }) {
         return null
       }
     })).then(results => {
-      const newMap = { ...fileSizeMap }
-      results.forEach(res => { if (res) newMap[res.id] = res.size })
-      setFileSizeMap(newMap)
+      const loaded = results.filter(result => result?.size != null)
+      if (!cancelled && loaded.length) {
+        const sizes = Object.fromEntries(loaded.map(({ id, size }) => [id, size]))
+        setFileSizeMap(prev => ({ ...prev, ...sizes }))
+      }
     })
-  }, [resources])
+    return () => { cancelled = true }
+  }, [resources, fileSizeMap])
 
   if (!resources || resources.length === 0) {
     return (

@@ -42,35 +42,49 @@ function useClassReport(classId) {
   })
   const cls = allClasses.find(c => c.$id === classId)
 
-  const { data: roster = [], isLoading: rosterLoading } = useQuery({
+  const rosterQuery = useQuery({
     queryKey: ["enrollments", "class", classId],
     queryFn: () => getEnrollmentsByClass(classId),
     enabled: !!classId,
+    refetchOnReconnect: true,
+    refetchOnMount: true,
+    staleTime: 0,
   })
 
-  const { data: allSessions = [], isLoading: sessionsLoading } = useQuery({
+  const sessionsQuery = useQuery({
     queryKey: ["sessions", classId],
     queryFn: () => getSessionsByClass(classId),
     enabled: !!classId,
+    refetchOnReconnect: true,
+    refetchOnMount: true,
+    staleTime: 0,
   })
 
-  const sessions = allSessions
+  const sessions = (sessionsQuery.data ?? [])
     .filter(s => !s.isActive && !s.suspended)
     .sort((a, b) => new Date(a.startTime) - new Date(b.startTime))
 
-  const { data: allRecords = [], isLoading: recordsLoading } = useQuery({
-    queryKey: ["all-records", classId],
+  const recordsQuery = useQuery({
+    queryKey: ["all-records", classId, sessions.map(s => s.$id)],
     queryFn: async () => {
       const results = await Promise.all(sessions.map(s => getRecordsBySession(s.$id)))
       return results.flat()
     },
     enabled: sessions.length > 0,
     staleTime: 0,
+    refetchOnReconnect: true,
+    refetchOnMount: true,
   })
 
+  // Missing records look like absences. Don't offer an incomplete register for editing or export.
+  const required = [rosterQuery, sessionsQuery]
+  if (sessions.length > 0) required.push(recordsQuery)
+  const failed = required.filter(q => q.isError || q.isPaused)
   return {
-    cls, roster, sessions, allRecords,
-    isLoading: rosterLoading || sessionsLoading || recordsLoading,
+    cls, roster: rosterQuery.data ?? [], sessions, allRecords: recordsQuery.data ?? [],
+    isLoading: required.some(q => q.isLoading),
+    isUnavailable: failed.length > 0,
+    retry: () => failed.forEach(q => q.refetch()),
   }
 }
 
@@ -766,7 +780,7 @@ export default function ClassAttendanceReport() {
   const { classId } = useParams()
   const { user } = useAuth()
   const qc = useQueryClient()
-  const { cls, roster, sessions, allRecords, isLoading } = useClassReport(classId)
+  const { cls, roster, sessions, allRecords, isLoading, isUnavailable, retry } = useClassReport(classId)
 
   const [toggling, setToggling] = useState({})
   const [deleting, setDeleting] = useState({})
@@ -844,6 +858,17 @@ export default function ClassAttendanceReport() {
     return acc
   }, {})
   const dates = Object.keys(sessionsByDate)
+
+  if (isUnavailable) {
+    return (
+      <div role="alert" className="rounded-xl border border-border p-4 text-sm">
+        Could not load the complete attendance register. Check your connection.{" "}
+        <button type="button" className="text-primary underline" onClick={retry}>
+          Try again
+        </button>
+      </div>
+    )
+  }
 
   if (isLoading) {
     return (

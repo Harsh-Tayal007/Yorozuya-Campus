@@ -45,11 +45,13 @@ export function useStudentClasses() {
   const { user } = useAuth();
   const qc = useQueryClient();
 
-  const { data: enrollments = [], isLoading } = useQuery({
+  const { data: enrollments = [], isLoading, isError, isPaused, refetch } = useQuery({
     queryKey: ["enrollments", "student", user?.$id],
     queryFn: () => getEnrollmentsByStudent(user.$id),
     enabled: !!user,
     staleTime: 1000 * 60,
+    refetchOnMount: true,
+    refetchOnReconnect: true,
   });
 
   const joinClass = useMutation({
@@ -70,7 +72,7 @@ export function useStudentClasses() {
     onError: (err) => toast.error(err.message),
   });
 
-  return { enrollments, isLoading, joinClass };
+  return { enrollments, isLoading, isUnavailable: isError || isPaused, refetch, joinClass };
 }
 
 export function useClassRoster(classId) {

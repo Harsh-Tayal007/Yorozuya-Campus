@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { gsap } from 'gsap';
 
 /**
@@ -58,9 +58,13 @@ const PixelTransition = ({
       }
     }
     pixelGridEl.appendChild(fragment);
+    return () => {
+      delayedCallRef.current?.kill();
+      gsap.killTweensOf(pixelGridEl.querySelectorAll('.pixelated-transition__pixel'));
+    };
   }, [gridSize, pixelColor]);
 
-  const animatePixels = (activate) => {
+  const animatePixels = useCallback((activate) => {
     setIsActive(activate);
 
     const pixelGridEl = pixelGridRef.current;
@@ -109,7 +113,7 @@ const PixelTransition = ({
         from: 'random'
       }
     });
-  };
+  }, [animationStepDuration]);
 
   // Autoplay logic
   useEffect(() => {
@@ -120,7 +124,7 @@ const PixelTransition = ({
     }, autoplayInterval);
 
     return () => clearInterval(interval);
-  }, [enableAutoplay, isActive, autoplayInterval]);
+  }, [enableAutoplay, isActive, autoplayInterval, animatePixels]);
 
   return (
     <div

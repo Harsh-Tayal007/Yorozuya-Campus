@@ -1,6 +1,7 @@
 // src/pages/admin/syllabus/SyllabusUserView.jsx
 import { useState } from "react"
 import { useParams } from "react-router-dom"
+import QueryError from "@/components/common/QueryError"
 import { useQuery } from "@tanstack/react-query"
 import { motion } from "framer-motion"
 import { ClipboardList, Download, ExternalLink } from "lucide-react"
@@ -72,7 +73,7 @@ export default function SyllabusUserView({
     staleTime: 1000 * 60 * 10,
   })
 
-  const { data: subjects = [], isLoading, error } = useQuery({
+  const { data: subjects = [], isLoading, isPending, isLoadingError, isPaused, refetch } = useQuery({
     queryKey: ["syllabus-subjects", programId, decodedBranch, semester],
     queryFn:  () => getSubjectsBySemesterContext({
       programId,
@@ -84,6 +85,8 @@ export default function SyllabusUserView({
   })
 
   const { data: fileSizes = {} } = useQuery({
+    queryKey: ["syllabus-file-sizes", programId, decodedBranch, semester,
+      subjects.map(s => [s.pdfFileId, s.storageProvider, s.bucketId])],
     queryFn: async () => {
       const sizes = {}
       await Promise.all(subjects.map(async s => {
@@ -143,7 +146,9 @@ export default function SyllabusUserView({
       </motion.div>
 
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.08 }}>
-        {isLoading ? (
+        {isLoadingError || (isPending && isPaused) ? (
+          <QueryError message="Could not load subjects." offline={isPaused} onRetry={() => refetch()} />
+        ) : isLoading ? (
           <div className="space-y-2.5">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="rounded-2xl border border-border/40 bg-card/40 h-16 animate-pulse" />

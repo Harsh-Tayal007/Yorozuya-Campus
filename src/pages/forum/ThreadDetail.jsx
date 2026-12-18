@@ -1,5 +1,6 @@
 import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom"
 import PageWrapper from "@/components/common/layout/PageWrapper"
+import QueryError from "@/components/common/QueryError"
 import Breadcrumbs from "@/components/common/navigation/Breadcrumbs"
 import { useQuery } from "@tanstack/react-query"
 import { fetchThreadById } from "@/services/forum/threadService"
@@ -61,7 +62,7 @@ const ThreadDetail = () => {
   const [searchParams] = useSearchParams()
   const focusReplyId = searchParams.get("focus")
 
-  const { data: thread, isLoading } = useQuery({
+  const { data: thread, isLoading, isPaused, error, refetch } = useQuery({
     queryKey: ["thread", threadId],
     queryFn: () => fetchThreadById(threadId),
     enabled: !!threadId,
@@ -134,7 +135,12 @@ const ThreadDetail = () => {
   if (!thread) {
     return (
       <PageWrapper>
-        <p className="text-muted-foreground">Thread not found.</p>
+        {error?.code === 404 ? (
+          <p role="status" className="text-muted-foreground">Thread not found.</p>
+        ) : (
+          <QueryError message="Could not load this discussion." offline={isPaused} onRetry={() => refetch()} />
+        )}
+        <Link to="/forum" className="mt-3 inline-block text-sm underline">Back to forum</Link>
       </PageWrapper>
     )
   }
