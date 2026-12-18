@@ -1,9 +1,7 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import {
   fetchRepliesByThread,
-  createReply,
 } from "@/services/forum/replyService";
 import { normalizeReplies } from "@/utils/normalizeReplies";
 

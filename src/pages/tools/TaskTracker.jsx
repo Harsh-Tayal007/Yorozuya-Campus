@@ -1015,7 +1015,6 @@ export default function TaskTracker() {
   useReminderPoller(tasks);
 
   const [showAdd,        setShowAdd]        = useState(false);
-  const [editingTask,    setEditingTask]    = useState(null);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem(LS_SEEN));
   const [filter,         setFilter]         = useState("all");

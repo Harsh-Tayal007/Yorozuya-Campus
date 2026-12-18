@@ -10,12 +10,8 @@
 
   const data = await res.json()
 
-  // Temporarily log this to check the exact publicId format
-  console.log("Cloudinary upload response:", data)
-  console.log("public_id:", data.public_id)
-
   return {
     url: data.secure_url,
-    publicId: data.public_id   // This is what gets stored - verify it matches what destroy() needs
+    publicId: data.public_id
   }
 }

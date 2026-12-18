@@ -10,7 +10,7 @@ import { getUsers, updateUserRole } from "@/services/user/userService"
 import { deleteAccountPermanently } from "@/services/user/deleteAccountService"
 import { useAuth } from "@/context/AuthContext"
 import { ROLES } from "@/config/roles"
-import { CustomSelect, GlassCard } from "@/components/admin/CustomSelect"
+import { CustomSelect } from "@/components/admin/CustomSelect"
 import { logRoleChanged, logAccountDeleted } from "@/services/admin/auditLogService"
 
 const ROLE_CONFIG = {

@@ -144,7 +144,7 @@ export default function MascotAssetManager() {
     try {
       const defAnims = JSON.parse(adminDefaults?.default_animations || "[]")
       isDefaultAnimation = item.type === "animation" && Array.isArray(defAnims) && defAnims.includes(item.fileUrl)
-    } catch (e) { /* ignore */ }
+    } catch { /* ignore */ }
 
     const isDefault = isDefaultCharacter || isDefaultAnimation
 
@@ -159,7 +159,7 @@ export default function MascotAssetManager() {
           let defAnims = []
           try {
             defAnims = JSON.parse(adminDefaults?.default_animations || "[]")
-          } catch (e) { /* ignore */ }
+          } catch { /* ignore */ }
           
           if (isDefaultAnimation) {
             defAnims = defAnims.filter(url => url !== item.fileUrl)

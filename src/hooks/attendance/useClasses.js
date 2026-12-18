@@ -10,8 +10,6 @@ import {
   enrollStudent,
   removeStudent,
   toggleClassActive,
-  deleteClass,
-  getEnrollment,
   updateClass,
   deleteClassAndAllData,
   updateClassTeachers,

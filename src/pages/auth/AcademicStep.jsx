@@ -1,11 +1,9 @@
 import { useState, useEffect, useRef } from "react"
 import { ChevronDown, ChevronRight, Check } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { getUniversities } from "@/services/university/universityService"
 import { getProgramsByUniversity } from "@/services/university/programService"
 import { getBranchesByProgram } from "@/services/university/branchService"
-import Stepper, { Step } from "@/components/ui/Stepper"
 
 // ─────────────────────────────────────────────
 // Custom Select - no Radix, no body scroll lock

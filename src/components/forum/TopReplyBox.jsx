@@ -1,7 +1,7 @@
 ﻿// =============================================================================
 // TOP REPLY BOX - collapsed placeholder above the thread list (export for page use)
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import DesktopReplyBox from "./DesktopReplyBox"
 import MobileReplyModal from "./MobileReplyModal"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -14,7 +14,6 @@ export default function TopReplyBox({ threadId, onSuccess }) {
   const [open, setOpen] = useState(false)
   const isMobile = useIsMobile()
   const { user } = useAuth()
-  const queryClient = useQueryClient()
 
   const composeState = useComposeState()
 

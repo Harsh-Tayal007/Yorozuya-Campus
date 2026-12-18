@@ -46,7 +46,7 @@ export default function AntigravityField() {
     const H = canvas.height = rect.height * dpr;
     const rand = seededRand(137);
 
-    const particles = Array.from({ length: COUNT }, (_, i) => {
+    const particles = Array.from({ length: COUNT }, () => {
       const angle = rand() * Math.PI * 2;
       const dist  = (0.1 + Math.pow(rand(), 0.55) * 0.9) * Math.min(W, H) * 0.46;
       const hx    = W / 2 + Math.cos(angle) * dist;

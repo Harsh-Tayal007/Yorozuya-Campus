@@ -230,10 +230,6 @@ const Reply = ({
       actorUsername: user.username ?? null,
 
     })
-    console.log("submit debug:", {
-      parentAuthorId: reply?.authorId ?? null,
-      threadAuthorId: threadAuthor,
-    })
   }, [createReply, threadId, user, reply, composeState, threadAuthor])
 
   const handleDelete = useCallback(async () => {

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { motion } from "framer-motion"
 import { ClipboardList, Download, ExternalLink } from "lucide-react"
 
-import { getPdfViewUrl, getPdfDownloadUrl } from "@/services/shared/storageService"
+import { getPdfDownloadUrl } from "@/services/shared/storageService"
 import { databases } from "@/lib/appwrite"
 import { Query } from "appwrite"
 import { getFileMetadata, getFileViewUrl } from "@/services/shared/storageAdapter"

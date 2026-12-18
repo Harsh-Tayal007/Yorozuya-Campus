@@ -10,7 +10,7 @@ import { getRecordsBySession, addRecordManually, removeRecord } from "@/services
 import { toast } from "sonner"
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, Legend, ResponsiveContainer, Cell
+  Tooltip, Legend, ResponsiveContainer
 } from "recharts"
 
 // ── Format date with year ─────────────────────────────────────────────────────

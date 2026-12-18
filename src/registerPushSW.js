@@ -11,8 +11,6 @@ export function registerPushSW() {
   navigator.serviceWorker
     .register("/push-sw.js", { scope: "/" })
     .then((reg) => {
-      console.log("[push-sw] registered, state:", reg.active?.state ?? "installing");
-
       // Force update if a new version is waiting
       if (reg.waiting) {
         reg.waiting.postMessage({ type: "SKIP_WAITING" });

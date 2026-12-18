@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react"
-import { X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import MascotEngine from "./MascotEngine"
 import InteractionController from "./InteractionController"
 import UIController from "./UIController"
@@ -13,8 +12,8 @@ const MODEL_URL = "/mascot/assistant.vrm"
 
 // Base dimensions — extra large to prevent clipping during wide animations.
 // pointer-events: none on the container means this huge size doesn't block the site.
-const BASE_WIDTH  = 1600   
-const BASE_HEIGHT = 1600   
+const BASE_WIDTH  = 1600
+const BASE_HEIGHT = 1600
 
 // How much clearance to leave at the bottom edge (navbar / taskbar)
 const BOTTOM_PADDING = 32
@@ -121,7 +120,6 @@ const MascotRoot = () => {
     sync()
     window.addEventListener("resize", sync, { passive: true })
     return () => window.removeEventListener("resize", sync)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uiController, uiState.mascotVisible])
 
   // Re-clamp whenever scale changes so mascot never ends up off-screen
@@ -185,7 +183,6 @@ const MascotRoot = () => {
           const rect = canvas.getBoundingClientRect()
           if (rect.width > 0 && rect.height > 0) engine.resize(rect.width, rect.height)
           uiController.setReady(true)
-          
           // Note: Welcome interaction is now handled by InteractionController mount
         })
         .catch((err) => {
@@ -259,7 +256,6 @@ const MascotRoot = () => {
     if (JSON.stringify(engine.sequenceUrls) === JSON.stringify(effectiveSequenceUrls)) return
     engine.sequenceUrls = effectiveSequenceUrls
     engine.loadSequence(effectiveSequenceUrls)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uiState.sequenceUrls, uiState.isReady, adminDefaults?.default_animations, globallyLocked, userLocked, stalePrefs])
 
   // ── Renderer resize — RAF-debounced so CSS transitions don't thrash it ────
@@ -300,7 +296,6 @@ const MascotRoot = () => {
       window.removeEventListener("resize", scheduleResize)
     }
   // Intentionally omit dynamicWidth/Height — the ResizeObserver handles those
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uiState.mascotVisible, uiState.isMinimized, uiState.isReady])
 
   // ── Interaction controller ────────────────────────────────────────────────
@@ -322,7 +317,6 @@ const MascotRoot = () => {
       getInteractionConfig: () => {
         const assets = queryClient.getQueryData(["mascot-assets"]) || []
         const currentAsset = assets.find(a => a.fileUrl === uiState.character)
-        
         if (currentAsset?.interaction_config) {
           // If character has its own config, override the global one
           return { ...(adminDefaults || {}), interaction_config: currentAsset.interaction_config }
@@ -331,7 +325,6 @@ const MascotRoot = () => {
       },
     })
     interactionRef.current = ic
-    
     // Trigger welcome interaction when the mascot is shown
     ic.playWelcome()
 
@@ -347,17 +340,15 @@ const MascotRoot = () => {
     try {
       const configObj = interactionRef.current?.getInteractionConfig()
       if (!configObj?.interaction_config) return
-      
       const parsed = JSON.parse(configObj.interaction_config)
       const audioUrls = Object.values(parsed)
         .map(zone => zone.audio)
         .filter(url => typeof url === "string" && url.length > 5)
-        
       // Ensure each active audio is locally cached
       audioUrls.forEach(url => {
         AssetCacheManager.getOrDownload(url, "Voice/SFX", "audio").catch(() => {})
       })
-    } catch (err) {
+    } catch {
       // Ignore parsing errors or missing audios
     }
   }, [adminDefaults?.interaction_config, uiState.character])
@@ -402,7 +393,6 @@ const MascotRoot = () => {
   // ── Launcher ──────────────────────────────────────────────────────────────
   // Remove the old 'isClosed' button entirely, as it's no longer used.
   // The mascot will just be hidden when mascotVisible is false.
-  
   // ── Main mascot ───────────────────────────────────────────────────────────
   return (
     <aside

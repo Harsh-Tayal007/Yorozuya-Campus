@@ -163,17 +163,6 @@ export const getSubjectsBySyllabusIds = async (syllabusIds = []) => {
   return res.documents;
 };
 
-async function getSubjectsBySemester({ programId, branch, semester }) {
-  const res = await databases.listDocuments(DATABASE_ID, SUBJECTS_COLLECTION, [
-    Query.equal("programId", programId),
-    Query.equal("branch", branch),
-    Query.equal("semester", Number(semester)),
-    Query.orderAsc("subjectName"),
-  ]);
-
-  return res.documents;
-}
-
 export const getSubjectsByIds = async (subjectIds = []) => {
   if (!subjectIds.length) return [];
 

@@ -10,7 +10,6 @@ import {
   MessageSquare,
   Home,
   Calculator,
-  CalendarDays,
   CheckSquare,
   GraduationCap,
   Wrench,

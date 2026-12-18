@@ -14,7 +14,6 @@ import { motion, AnimatePresence } from "framer-motion"
 import { Mail, RefreshCw, LogOut, Clock, CheckCircle, AlertTriangle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { sendVerificationEmail } from "@/services/auth/emailVerificationService"
-import { databases } from "@/lib/appwrite"
 import { Query } from "appwrite"
 
 const DATABASE_ID    = import.meta.env.VITE_APPWRITE_DATABASE_ID

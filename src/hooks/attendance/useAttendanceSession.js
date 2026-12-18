@@ -13,7 +13,6 @@ import {
   markAttendanceSelf,
   markAttendanceManual,
   getRecordsBySession,
-  hasStudentMarked,
   addRecordManually,
   removeRecord,
   getRecordsByStudent,

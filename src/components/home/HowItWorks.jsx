@@ -27,7 +27,7 @@ const STEPS = [
   },
 ]
 
-function Step({ icon: Icon, color, glow, title, desc, index }) {
+function Step({ icon: Icon, color, title, desc, index }) {
   const ref = useReveal(index * 80)
   return (
     <div ref={ref} className="relative flex flex-col items-center text-center">

@@ -42,7 +42,7 @@ const TOOLS = [
   },
 ]
 
-function ToolCard({ icon: Icon, accent, glow, border, title, desc, highlights, index }) {
+function ToolCard({ icon: Icon, accent, border, title, desc, highlights, index }) {
   const ref = useReveal(index * 80)
   return (
     <div ref={ref}

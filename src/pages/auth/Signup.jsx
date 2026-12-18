@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion } from "framer-motion"
 import { Card, CardContent } from "@/components/ui/card"
-import { Check, Link as LinkIcon, GraduationCap, BookOpen } from "lucide-react"
+import { Check, GraduationCap, BookOpen } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
 import { account } from "@/lib/appwrite"
 
@@ -10,7 +10,6 @@ import AcademicStep from "./AcademicStep"
 
 import { useAuth } from "@/context/AuthContext"
 import { useNavigate } from "react-router-dom"
-import { Button } from "@/components/ui/button"
 import Stepper, { Step } from "@/components/ui/Stepper"
 
 import { getUniversities } from "@/services/university/universityService"

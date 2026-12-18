@@ -129,7 +129,6 @@ export function UIPrefsProvider({ children }) {
   })()
 
   // ── Resolve all prefs ──────────────────────────────────────────────────────
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const resolved = (() => {
     const ctx = { siteConfig, userLocked, globallyLocked, stalePrefs, isMinimalist }
     return {
@@ -181,7 +180,6 @@ export function UIPrefsProvider({ children }) {
 
   // ── User's raw localStorage prefs (for the Settings UI toggles) ──────────
   const userPrefs = (() => {
-    // eslint-disable-next-line no-unused-expressions
     tick // subscribe to tick so this re-runs on storage events
     const out = {}
     PREF_KEYS.forEach(key => {

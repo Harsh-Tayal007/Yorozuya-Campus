@@ -19,7 +19,6 @@ import {
   StickyNote,
   Monitor,
   User2,
-  ArrowLeft,
 } from "lucide-react"
 import { formatDistanceToNow } from "date-fns"
 import { AnimatePresence, motion } from "framer-motion"
@@ -432,8 +431,6 @@ export default function AdminContactMessages() {
   const [error, setError] = useState("")
   const [updating, setUpdating] = useState(false)
   const [adminNote, setAdminNote] = useState("")
-  // Mobile: show detail pane or list
-  const [mobileView, setMobileView] = useState("list") // "list" | "detail"
 
   useEffect(() => { loadMessages() }, [])
 

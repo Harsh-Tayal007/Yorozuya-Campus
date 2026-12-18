@@ -5,7 +5,6 @@ import {
   BookOpen,
   MessageSquare,
   ClipboardList,
-  BarChart2,
   Zap,
   Layers,
   ArrowRight,

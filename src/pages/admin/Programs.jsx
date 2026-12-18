@@ -3,7 +3,7 @@ import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
-import { BookOpen, Plus, Pencil, Trash2, X, Check, Loader2, AlertTriangle } from "lucide-react"
+import { BookOpen, Plus, Pencil, Trash2, X, Loader2, AlertTriangle } from "lucide-react"
 
 import {
   createProgram, getPrograms, updateProgram, deleteProgram,

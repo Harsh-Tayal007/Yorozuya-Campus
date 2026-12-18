@@ -1,5 +1,5 @@
 // src/components/common/display/GlowCard.jsx
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { cn } from "@/lib/utils"
 import GlareHover from "@/components/ui/glare-hover"
 import { useUIPrefs } from "@/context/UIPrefsContext"

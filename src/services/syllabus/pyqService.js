@@ -51,7 +51,6 @@ export const getSubjectIdsWithPyqs = async ({ programId, semester }) => {
  * Flat list, sorted by latest upload
  */
 export const getPyqsForSubject = async ({ programId, semester, subjectId }) => {
-  const normalizedSemester = Number(semester); // ✅ FIX 1
   const cacheKey = `${programId}_${Number(semester)}_${subjectId}`;
 
   if (pyqSubjectCache.has(cacheKey)) {
