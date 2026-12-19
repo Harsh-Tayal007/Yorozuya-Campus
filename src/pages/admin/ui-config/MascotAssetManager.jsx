@@ -1,10 +1,13 @@
-import { useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { databases, ID, Query } from "@/lib/appwrite"
+import { createElement, useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { databases, ID } from "@/lib/appwrite"
 import { DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID } from "@/config/appwrite"
 import { UploadCloud, FileBox, User, Trash2, Edit2, Check, X, Loader2, Star, Mic } from "lucide-react"
 import { toast } from "sonner"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion as Motion, AnimatePresence } from "framer-motion"
+import { useMascotAssets } from "@/mascot/useMascot"
+import { animationUrls } from "@/mascot/UIController"
+import { interactionAssets, defaultAssetPatch } from "@/mascot/mascotConfig"
 import { useUIPrefs } from "@/context/UIPrefsContext"
 import { updateSiteConfig } from "@/services/ui/uiConfigService"
 
@@ -16,17 +19,15 @@ export default function MascotAssetManager() {
   const [editingId, setEditingId] = useState(null)
   const [editName, setEditName] = useState("")
 
-  const { data: assets = [], isLoading } = useQuery({
-    queryKey: ["mascot-assets"],
-    queryFn: async () => {
-      const res = await databases.listDocuments(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, [Query.limit(100)])
-      return res.documents
-    },
-  })
+  const [savingDefault, setSavingDefault] = useState(false)
+  const { data: assets = [], isLoading, isError, refetch } = useMascotAssets()
 
   const characters = assets?.filter(a => a.type === "character") ?? []
   const animations = assets?.filter(a => a.type === "animation") ?? []
   const audio      = assets?.filter(a => a.type === "audio") ?? []
+
+  const assigned = interactionAssets(adminDefaults, characters)
+  const defaultAnimations = animationUrls(adminDefaults.default_animations)
 
   const handleDrag = (e) => {
     e.preventDefault()
@@ -44,10 +45,13 @@ export default function MascotAssetManager() {
 
   const handleChange = (e) => {
     e.preventDefault()
-    if (e.target.files && e.target.files[0]) handleFileUpload(e.target.files[0])
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (file) handleFileUpload(file)
   }
 
   const handleFileUpload = async (file) => {
+    if (uploading) return
     const ext = file.name.split(".").pop().toLowerCase()
     const allowed = ["vrm", "vrma", "mp3", "wav", "ogg"]
     if (!allowed.includes(ext)) {
@@ -103,13 +107,12 @@ export default function MascotAssetManager() {
     mutationFn: async (asset) => {
       const workerUrl = import.meta.env.VITE_STORAGE_WORKER_URL
       const workerSecret = import.meta.env.VITE_STORAGE_SECRET
-      try {
-        await fetch(`${workerUrl}/file/${asset.fileKey}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${workerSecret}` },
-        })
-      } catch (e) {
-        console.warn("Failed to delete from R2, proceeding to remove DB record", e)
+      const response = await fetch(`${workerUrl}/file/${asset.fileKey}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${workerSecret}` },
+      })
+      if (!response.ok && response.status !== 404) {
+        throw new Error("Storage deletion failed. The asset record was kept for retry.")
       }
       await databases.deleteDocument(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, asset.$id)
     },
@@ -122,7 +125,8 @@ export default function MascotAssetManager() {
 
   const renameMutation = useMutation({
     mutationFn: async ({ id, newName }) => {
-      await databases.updateDocument(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, id, { name: newName })
+      if (!newName.trim()) throw new Error("A name is required")
+      await databases.updateDocument(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, id, { name: newName.trim() })
     },
     onSuccess: () => {
       toast.success("Renamed successfully")
@@ -133,50 +137,31 @@ export default function MascotAssetManager() {
   })
 
 
-  const AssetRow = ({ item, Icon }) => {
+  const handleToggleDefault = async (item) => {
+    const patch = defaultAssetPatch(adminDefaults, item)
+    if (!patch || savingDefault) return
+    try {
+      setSavingDefault(true)
+      await updateSiteConfig(patch)
+      await refreshSiteConfig()
+      toast.success(item.type === "character" ? "Default character updated" : "Default sequence updated")
+    } catch (err) {
+      toast.error("Failed to update default: " + err.message)
+    } finally {
+      setSavingDefault(false)
+    }
+  }
+
+  // Render helpers keep the input mounted while its controlled value changes.
+  const renderAssetRow = (item, icon) => {
     const isEditing = editingId === item.$id
     const isDeleting = deleteMutation.isPending && deleteMutation.variables?.$id === item.$id
-    
-    // Check if this is the default
-    const isDefaultCharacter = item.type === "character" && adminDefaults?.default_character === item.fileUrl
-    
-    let isDefaultAnimation = false
-    try {
-      const defAnims = JSON.parse(adminDefaults?.default_animations || "[]")
-      isDefaultAnimation = item.type === "animation" && Array.isArray(defAnims) && defAnims.includes(item.fileUrl)
-    } catch { /* ignore */ }
-
-    const isDefault = isDefaultCharacter || isDefaultAnimation
-
-    const handleToggleDefault = async () => {
-      try {
-        if (item.type === "character") {
-          await updateSiteConfig({ default_character: item.fileUrl })
-          refreshSiteConfig()
-          toast.success("Default character updated globally")
-        } else {
-          // For animations, we manage an array of defaults
-          let defAnims = []
-          try {
-            defAnims = JSON.parse(adminDefaults?.default_animations || "[]")
-          } catch { /* ignore */ }
-          
-          if (isDefaultAnimation) {
-            defAnims = defAnims.filter(url => url !== item.fileUrl)
-          } else {
-            defAnims.push(item.fileUrl)
-          }
-          await updateSiteConfig({ default_animations: JSON.stringify(defAnims) })
-          refreshSiteConfig()
-          toast.success(isDefaultAnimation ? "Removed from default sequence" : "Added to default sequence")
-        }
-      } catch (err) {
-        toast.error("Failed to update default: " + err.message)
-      }
-    }
+    const isDefaultCharacter = item.type === "character" && adminDefaults.default_character === item.fileUrl
+    const isDefault = isDefaultCharacter || (item.type === "animation" && defaultAnimations.includes(item.fileUrl))
+    const inUse = assigned.has(item.fileUrl)
 
     return (
-      <motion.div
+      <Motion.div
         key={item.$id}
         layout
         initial={{ opacity: 0, y: -6 }}
@@ -187,7 +172,7 @@ export default function MascotAssetManager() {
       >
         {/* Icon */}
         <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
-          <Icon size={13} className="text-primary" />
+          {icon}
         </div>
 
         {/* Name / edit input — fills remaining space, min-w-0 prevents overflow */}
@@ -215,7 +200,7 @@ export default function MascotAssetManager() {
                 )}
               </div>
               <p className="text-[10px] font-mono text-muted-foreground truncate leading-tight opacity-60">
-                {item.fileKey.split("/").pop()}
+                {item.fileKey?.split("/").pop() || item.name}
               </p>
             </>
           )}
@@ -242,13 +227,16 @@ export default function MascotAssetManager() {
             </>
           ) : (
             <>
-              <button
-                onClick={handleToggleDefault}
-                className={`p-1.5 rounded-md transition-colors opacity-0 group-hover:opacity-100 ${isDefault ? "text-amber-500 hover:bg-amber-500/10" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
-                title={isDefault ? "Remove Default" : "Set as Default"}
-              >
-                <Star size={13} className={isDefault ? "fill-amber-500" : ""} />
-              </button>
+              {(item.type === "animation" || item.type === "character") && (
+                <button
+                  onClick={() => handleToggleDefault(item)}
+                  disabled={savingDefault || isDefaultCharacter || isDeleting}
+                  className={`p-1.5 rounded-md transition-colors opacity-60 group-hover:opacity-100 ${isDefault ? "text-amber-500 hover:bg-amber-500/10" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
+                  title={isDefaultCharacter ? "Current default" : isDefault ? "Remove from default sequence" : "Set as default"}
+                >
+                  <Star size={13} className={isDefault ? "fill-amber-500" : ""} />
+                </button>
+              )}
               <button
                 onClick={() => { setEditingId(item.$id); setEditName(item.name) }}
                 className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors opacity-0 group-hover:opacity-100"
@@ -258,20 +246,20 @@ export default function MascotAssetManager() {
               </button>
               <button
                 onClick={() => { if (window.confirm(`Delete "${item.name}"?`)) deleteMutation.mutate(item) }}
-                disabled={isDeleting || isDefault}
+                disabled={isDeleting || isDefault || savingDefault || inUse || !item.fileKey}
                 className="p-1.5 text-red-500/60 hover:text-red-500 hover:bg-red-500/10 rounded-md transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-50"
-                title="Delete"
+                title={inUse ? "Unassign this asset from interactions before deleting" : "Delete"}
               >
                 {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
               </button>
             </>
           )}
         </div>
-      </motion.div>
+      </Motion.div>
     )
   }
 
-  const AssetPanel = ({ items, label, Icon, emptyLabel }) => (
+  const renderAssetPanel = (items, label, Icon, emptyLabel) => (
     <div className="flex flex-col border border-border rounded-xl overflow-hidden bg-card/40">
       {/* Panel header */}
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-border bg-muted/20 shrink-0">
@@ -290,6 +278,8 @@ export default function MascotAssetManager() {
           <div className="flex items-center justify-center py-10">
             <Loader2 size={18} className="animate-spin text-muted-foreground" />
           </div>
+        ) : isError ? (
+          <button onClick={() => refetch()} className="p-3 text-xs">Could not load assets. Retry</button>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground">
             <Icon size={24} className="opacity-20" />
@@ -298,9 +288,7 @@ export default function MascotAssetManager() {
         ) : (
           <div className="p-2 space-y-1">
             <AnimatePresence initial={false}>
-              {items.map((item) => (
-                <AssetRow key={item.$id} item={item} Icon={Icon} />
-              ))}
+              {items.map(item => renderAssetRow(item, createElement(Icon, { size: 13, className: "text-primary" })))}
             </AnimatePresence>
           </div>
         )}
@@ -342,24 +330,9 @@ export default function MascotAssetManager() {
 
       {/* ── Side-by-side panels — equal height, independent scroll ── */}
       <div className="grid md:grid-cols-3 gap-4">
-        <AssetPanel
-          items={characters}
-          label="Characters"
-          Icon={User}
-          emptyLabel="No characters uploaded"
-        />
-        <AssetPanel
-          items={animations}
-          label="Animations"
-          Icon={FileBox}
-          emptyLabel="No animations uploaded"
-        />
-        <AssetPanel
-          items={audio}
-          label="Voice & Audio"
-          Icon={Mic}
-          emptyLabel="No audio uploaded"
-        />
+        {renderAssetPanel(characters, "Characters", User, "No characters uploaded")}
+        {renderAssetPanel(animations, "Animations", FileBox, "No animations uploaded")}
+        {renderAssetPanel(audio, "Voice & Audio", Mic, "No audio uploaded")}
       </div>
     </div>
   )

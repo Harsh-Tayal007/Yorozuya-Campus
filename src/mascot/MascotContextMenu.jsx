@@ -3,6 +3,7 @@ import { motion as Motion, AnimatePresence } from "framer-motion"
 import { X, Volume2, VolumeX, Maximize, FileBox, User, Download, Check, Settings } from "lucide-react"
 import { toast } from "sonner"
 import AssetCacheManager from "./AssetCacheManager"
+import { interactionAssets } from "./mascotConfig"
 
 // Estimated max menu dimensions — used for viewport clamping in UIController.openContextMenu
 const MENU_W = 256
@@ -40,18 +41,10 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
   // Auto-hide any animation that is currently assigned to an interaction zone
   const currentAsset = assets?.find(a => a.fileUrl === uiState.character)
   
-  let configStr = currentAsset?.interaction_config || adminDefaults?.interaction_config || "{}"
-  let parsedConfig = {}
-  try {
-    parsedConfig = JSON.parse(configStr) || {}
-  } catch { /* Use legacy assignments. */ }
-
-  const interactionUrls = new Set([
-    ...Object.values(parsedConfig).map(v => v?.animation),
-    ...["interaction_head", "interaction_chest", "interaction_belly", "interaction_crotch", "interaction_legs", "interaction_hide"]
-      .map(k => adminDefaults?.[k])
-  ].filter(Boolean))
-
+  const interactionUrls = interactionAssets({
+    ...adminDefaults,
+    interaction_config: currentAsset?.interaction_config || adminDefaults.interaction_config,
+  }, [])
   const animations = allAnimations.filter(a => !interactionUrls.has(a.fileUrl))
 
   // The storage Worker serves GET but not HEAD. Probe only a focused

@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react"
-import { motion } from "framer-motion"
-import { useQuery } from "@tanstack/react-query"
+import { motion as Motion } from "framer-motion"
+import { useQueryClient } from "@tanstack/react-query"
+import { useMascotAssets } from "@/mascot/useMascot"
+import { readInteractions } from "@/mascot/mascotConfig"
 import {
   Palette, LockKeyhole, Search, RotateCcw,
   Sparkles, LayoutGrid, Orbit, Shapes, Globe, Target,
@@ -242,7 +244,7 @@ export default function AdminUIConfig() {
         
         {/* --- DEFAULTS TAB --- */}
         {activeTab === "defaults" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
+          <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
             <section className="space-y-4">
               <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-wider pl-1">Backgrounds</h2>
               <div className="grid gap-3">
@@ -265,12 +267,12 @@ export default function AdminUIConfig() {
                 <ConfigRow label="3D Mascot" prefKey="mascot_enabled" camelKey="mascotEnabled" desc="Enable the interactive 3D assistant globally." />
               </div>
             </section>
-          </motion.div>
+          </Motion.div>
         )}
 
         {/* --- MASCOTS TAB --- */}
         {activeTab === "mascots" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+          <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
             
             <section className="p-5 rounded-2xl border border-border bg-card">
               <h3 className="text-base font-semibold text-foreground mb-4">Mascot Configuration</h3>
@@ -296,12 +298,12 @@ export default function AdminUIConfig() {
 
             <MascotAssetManager />
             <MascotInteractionConfig />
-          </motion.div>
+          </Motion.div>
         )}
 
         {/* --- USER CONTROL TAB --- */}
         {activeTab === "user_control" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+          <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
             
             {/* Global Lock */}
             <div className="p-5 rounded-2xl border border-border bg-card">
@@ -331,14 +333,14 @@ export default function AdminUIConfig() {
             {/* Per-User Reset */}
             <PerUserResetControl />
 
-          </motion.div>
+          </Motion.div>
         )}
 
         {/* --- COMPLAINTS TAB --- */}
         {activeTab === "complaints" && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <Motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <UIComplaintsView />
-          </motion.div>
+          </Motion.div>
         )}
 
       </div>
@@ -355,19 +357,8 @@ function MascotInteractionConfig() {
   const { adminDefaults, refreshSiteConfig } = useUIPrefs()
   const [saving, setSaving] = useState(false)
 
-  const { data: assets } = useQuery({
-    queryKey: ["mascot-assets"],
-    queryFn: async () => {
-      try {
-        const { databases: db } = await import("@/lib/appwrite")
-        const { Query: Q } = await import("@/lib/appwrite")
-        const { DATABASE_ID: DB, MASCOT_ASSETS_COLLECTION_ID: MAC } = await import("@/config/appwrite")
-        const res = await db.listDocuments(DB, MAC, [Q.limit(100)])
-        return res.documents
-      } catch { return [] }
-    },
-    staleTime: 60_000,
-  })
+  const queryClient = useQueryClient()
+  const { data: assets } = useMascotAssets()
 
   const animations = assets?.filter(a => a.type === "animation") ?? []
   const audioFiles = assets?.filter(a => a.type === "audio") ?? []
@@ -387,17 +378,9 @@ function MascotInteractionConfig() {
 
   const targetAsset = selectedTarget === "global" ? null : characters.find(c => c.$id === selectedTarget)
   
-  // Base configuration loaded from DB
-  const getBaseConfig = () => {
-    try {
-      const rawConfig = selectedTarget === "global" 
-        ? (adminDefaults?.interaction_config || "{}")
-        : (targetAsset?.interaction_config || "{}")
-      return JSON.parse(rawConfig)
-    } catch {
-      return {}
-    }
-  }
+  const getBaseConfig = () => readInteractions(
+    selectedTarget === "global" ? adminDefaults?.interaction_config : targetAsset?.interaction_config,
+  )
 
   const [draftConfig, setDraftConfig] = useState(getBaseConfig())
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
@@ -432,6 +415,21 @@ function MascotInteractionConfig() {
     setHasUnsavedChanges(true)
   }
 
+  const saveCharacterConfig = async (interactionConfig) => {
+    const { databases } = await import("@/lib/appwrite")
+    const { DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID } = await import("@/config/appwrite")
+    await databases.updateDocument(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, selectedTarget, {
+      interaction_config: interactionConfig,
+    })
+    queryClient.setQueryData(["mascot-assets"], previous =>
+      previous?.map(asset => asset.$id === selectedTarget
+        ? { ...asset, interaction_config: interactionConfig }
+        : asset),
+    )
+    setDraftConfig(readInteractions(interactionConfig))
+    setHasUnsavedChanges(false)
+  }
+
   const handleSave = async () => {
     try {
       setSaving(true)
@@ -439,13 +437,11 @@ function MascotInteractionConfig() {
 
       if (selectedTarget === "global") {
         await updateSiteConfig({ interaction_config: configStr })
-        refreshSiteConfig()
+        await refreshSiteConfig()
       } else {
-        const { databases: db } = await import("@/lib/appwrite")
-        const { DATABASE_ID: DB, MASCOT_ASSETS_COLLECTION_ID: MAC } = await import("@/config/appwrite")
-        await db.updateDocument(DB, MAC, selectedTarget, { interaction_config: configStr })
+        await saveCharacterConfig(configStr)
       }
-      
+
       toast.success("Interactions saved successfully!")
       setHasUnsavedChanges(false)
     } catch (err) {
@@ -457,14 +453,15 @@ function MascotInteractionConfig() {
 
   const handleTestInteraction = (zoneKey) => {
     const cfg = draftConfig[zoneKey] || {}
-    const animation = cfg.animation || adminDefaults?.[`interaction_${zoneKey}`]
+    const animation = cfg.animation ?? adminDefaults?.[`interaction_${zoneKey}`]
     const audio = cfg.audio
     const text = cfg.text
     
-    // Dispatch custom event to InteractionController
-    window.dispatchEvent(new CustomEvent("mascot-test-interaction", { 
-      detail: { animation, audio, text } 
+    const unhandled = window.dispatchEvent(new CustomEvent("mascot-test-interaction", {
+      cancelable: true,
+      detail: { animation, audio, text },
     }))
+    if (unhandled) toast.info("Open the desktop companion and wait for it to load before testing.")
   }
 
   const handleCloneGlobal = async () => {
@@ -474,9 +471,7 @@ function MascotInteractionConfig() {
     try {
       setSaving(true)
       const globalConfig = adminDefaults?.interaction_config || "{}"
-      const { databases: db } = await import("@/lib/appwrite")
-      const { DATABASE_ID: DB, MASCOT_ASSETS_COLLECTION_ID: MAC } = await import("@/config/appwrite")
-      await db.updateDocument(DB, MAC, selectedTarget, { interaction_config: globalConfig })
+      await saveCharacterConfig(globalConfig)
       toast.success("Copied Global Default!")
     } catch (err) {
       toast.error(err?.message || "Failed to clone")
@@ -516,6 +511,7 @@ function MascotInteractionConfig() {
           <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider shrink-0">Configure Target:</label>
           <select
             value={selectedTarget}
+            disabled={saving}
             onChange={e => {
               if (hasUnsavedChanges && !window.confirm("You have unsaved changes. Discard them?")) return
               setSelectedTarget(e.target.value)
@@ -544,7 +540,7 @@ function MascotInteractionConfig() {
         {ZONES.map(({ key, label, emoji }) => {
           const currentData = draftConfig[key] || {}
           // Also fallback to legacy string attributes if JSON is missing during migration
-          const animValue = currentData.animation || adminDefaults?.[`interaction_${key}`] || ""
+          const animValue = currentData.animation ?? adminDefaults?.[`interaction_${key}`] ?? ""
           const audioValue = currentData.audio || ""
           const textValue = currentData.text || ""
 

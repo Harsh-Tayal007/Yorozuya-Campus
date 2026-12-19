@@ -1,4 +1,5 @@
 import AssetCacheManager from "./AssetCacheManager.js"
+import { readInteractions } from "./mascotConfig.js"
 
 const CLICK_DISTANCE_MOUSE = 8   // slightly tighter — reduces accidental drags
 const CLICK_DISTANCE_TOUCH = 16
@@ -293,6 +294,7 @@ export class InteractionController {
    */
   _onTestInteraction(e) {
     if (this.goodbye) return
+    e.preventDefault()
     const { animation, audio, text } = e.detail || {}
     if (animation) {
       window.dispatchEvent(new CustomEvent("mascot-play-vrma", { detail: { url: animation } }))
@@ -324,22 +326,10 @@ export class InteractionController {
       hide: "Goodbye! See you soon!",
     }
 
-    let url = config[`interaction_${zone}`]
-    let audio = null
-    let text = legacySpeechMap[zone] ?? this._getTapReply()
-
-    // Try parsing the new JSON structure
-    if (config.interaction_config) {
-      try {
-        const parsed = JSON.parse(config.interaction_config)
-        const zoneData = parsed?.[zone]
-        if (zoneData) {
-          url = zoneData.animation
-          audio = zoneData.audio
-          text = zoneData.text || text // Keep fallback text if none in JSON
-        }
-      } catch { /* Use the legacy settings when the JSON is invalid. */ }
-    }
+    const data = readInteractions(config.interaction_config)[zone]
+    const url = data?.animation ?? config[`interaction_${zone}`]
+    const audio = data?.audio
+    const text = data?.text || legacySpeechMap[zone] || this._getTapReply()
 
     this._playAudioOrTTS(audio, text)
 

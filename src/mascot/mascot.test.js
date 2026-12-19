@@ -4,6 +4,7 @@ import * as THREE from "three"
 import { VRMAnimation } from "@pixiv/three-vrm-animation"
 import AssetCacheManager from "./AssetCacheManager.js"
 import MascotEngine from "./MascotEngine.js"
+import { defaultAssetPatch, interactionAssets, readInteractions } from "./mascotConfig.js"
 import InteractionController from "./InteractionController.js"
 import UIController, { animationUrls, stageMetrics } from "./UIController.js"
 
@@ -211,4 +212,25 @@ test("renderer cannot start during loading or after disposal", t => {
   engine.setPaused(false)
   assert.equal(cancel.mock.callCount(), 1)
   assert.equal(request.mock.callCount(), 1)
+})
+
+test("only animations enter the default sequence and the star removes an existing pose", () => {
+  const defaults = { default_animations: '["idle"]' }
+  assert.equal(defaultAssetPatch(defaults, { type: "audio", fileUrl: "sound" }), null)
+  assert.deepEqual(defaultAssetPatch(defaults, { type: "character", fileUrl: "model" }), { default_character: "model" })
+  assert.deepEqual(defaultAssetPatch(defaults, { type: "animation", fileUrl: "wave" }),
+    { default_animations: '["idle","wave"]' })
+  assert.deepEqual(defaultAssetPatch(defaults, { type: "animation", fileUrl: "idle" }), { default_animations: "[]" })
+})
+
+test("global and character assignments protect their assets, explicit None clears legacy animation", () => {
+  const defaults = {
+    interaction_config: '{"head":{"animation":"","audio":"voice"}}',
+    interaction_head: "old",
+    interaction_hide: "goodbye",
+  }
+  const characters = [{ interaction_config: '{"welcome":{"animation":"wave","audio":"hi"}}' }]
+  assert.deepEqual(interactionAssets(defaults, characters), new Set(["voice", "wave", "hi", "goodbye"]))
+  assert.deepEqual(readInteractions("null"), {})
+  assert.deepEqual(readInteractions("broken"), {})
 })
