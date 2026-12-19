@@ -30,11 +30,14 @@ export function animationUrls(value) {
   return Array.isArray(value) ? value.filter(url => typeof url === "string" && url.trim()) : []
 }
 
-// Leave room on the canvas for poses. Only the standing figure is constrained
-// by the window. Its transparent margins can extend beyond the viewport.
+// Canvas size, fully visible docks and drag limits are independent. At 100%
+// the head and feet can both touch the window without locking the drag axis.
 export const STANDING_FILL = 0.86
 export const MENU_WIDTH = 256
-export const MENU_MAX_HEIGHT = 380
+export const MENU_MAX_HEIGHT = 420
+
+const X_DOCKS = ["left", "right", "outerLeft", "outerRight"]
+const Y_DOCKS = ["bottom", "top", "outerBottom", "outerTop"]
 
 export function stageMetrics(scale, viewportWidth, viewportHeight, aspect = 0.31) {
   const fraction = clamp((scale - 0.5) / 1.1, 0, 1)
@@ -46,21 +49,41 @@ export function stageMetrics(scale, viewportWidth, viewportHeight, aspect = 0.31
   const size = Math.max(1, Math.round(bodyHeight / STANDING_FILL))
   const side = Math.round((bodyWidth - size) / 2)
   const vertical = Math.round((bodyHeight - size) / 2)
-  const minX = side + 4
-  const minY = vertical + headroom
+  const left = side + 4
+  const top = vertical + headroom
+  // Keep the middle of the body within reach, even at a corner. A fixed
+  // full-body constraint leaves zero travel when the figure fills the window.
+  const grabX = Math.min(48, Math.round(bodyWidth * 0.32))
+  const grabY = Math.min(50, Math.round(bodyHeight * 0.3))
+  const minX = Math.round(grabX - size / 2)
+  const minY = Math.round(grabY - size / 2)
+  const maxX = Math.round(viewportWidth - grabX - size / 2)
+  const maxY = Math.round(viewportHeight - grabY - size / 2)
   return {
     width: size, height: size, viewportWidth, viewportHeight, bodyWidth, bodyHeight,
     fullBodyWidth: Math.round(fullHeight * aspect),
-    minX, maxX: Math.max(minX, minX + viewportWidth - bodyWidth - 8),
-    minY, maxY: Math.max(minY, minY + viewportHeight - bodyHeight - headroom - 3),
+    minX, maxX, minY, maxY,
+    anchors: {
+      left, right: left + viewportWidth - bodyWidth - 8,
+      top, bottom: top + viewportHeight - bodyHeight - headroom - 3,
+      outerLeft: minX, outerRight: maxX, outerTop: minY, outerBottom: maxY,
+    },
   }
 }
 
-function nearestEdge(value, low, high, start, end) {
-  const distance = Math.min(value - low, high - value)
-  const threshold = Math.min(150, Math.max(24, (high - low) * 0.15))
-  if (distance > threshold) return null
-  return value - low < high - value ? start : end
+function nearestDock(value, anchors, names, previous) {
+  // Snap only a few pixels on release. A wide magnetic zone swallowed short
+  // drags, particularly when the top and bottom docks nearly coincided.
+  let distance = 8
+  let dock = null
+  for (const name of names) {
+    const delta = Math.abs(value - anchors[name])
+    if (delta < distance || (delta === distance && name === previous && dock)) {
+      dock = name
+      distance = delta
+    }
+  }
+  return dock
 }
 
 export class UIController {
@@ -97,8 +120,8 @@ export class UIController {
         stageSize: Number.isFinite(parsed.stageSize) && parsed.stageSize > 0
           ? parsed.stageSize : 1600 * clamp(Number(parsed.mascotScale) || 1, 0.5, 1.6),
         dock: parsed.dock ? {
-          x: ["left", "right"].includes(parsed.dock.x) ? parsed.dock.x : null,
-          y: ["top", "bottom"].includes(parsed.dock.y) ? parsed.dock.y : null,
+          x: X_DOCKS.includes(parsed.dock.x) ? parsed.dock.x : null,
+          y: Y_DOCKS.includes(parsed.dock.y) ? parsed.dock.y : null,
         } : null,
         position:
           parsed.position &&
@@ -222,18 +245,22 @@ export class UIController {
 
   snapToEdge(metrics) {
     if (!this.state.position) return
-    const { minX, maxX, minY, maxY } = metrics
     const { x, y } = this.clampPosition(this.state.position, metrics)
     this.state.dock = {
-      x: nearestEdge(x, minX, maxX, "left", "right"),
-      // At full height there is no vertical travel. Keep the last anchor for zooming out.
-      y: minY === maxY ? this.state.dock?.y ?? "bottom" : nearestEdge(y, minY, maxY, "top", "bottom"),
+      x: nearestDock(x, metrics.anchors, X_DOCKS, this.state.dock?.x),
+      y: nearestDock(y, metrics.anchors, Y_DOCKS, this.state.dock?.y),
     }
     this.ensurePosition(metrics, true)
   }
 
+  resetPosition(metrics) {
+    this.state.dock = { x: "right", y: "bottom" }
+    this.state.contextMenuOpen = false
+    this.ensurePosition(metrics, true)
+  }
+
   ensurePosition(metrics, force = false) {
-    const { width, minX, maxX, minY, maxY, viewportWidth, viewportHeight } = metrics
+    const { width, anchors, viewportWidth, viewportHeight } = metrics
     // At the desktop breakpoint the scrollbar can leave fewer than 768 usable pixels.
     if (viewportWidth < 768 && !window.matchMedia?.("(min-width: 768px)").matches) return
     const previous = this.state.position
@@ -252,8 +279,8 @@ export class UIController {
     const dock = this.state.dock
     const offset = (oldSize - width) / 2
     const next = this.clampPosition({
-      x: dock.x === "left" ? minX : dock.x === "right" ? maxX : (previous?.x ?? maxX) + offset,
-      y: dock.y === "top" ? minY : dock.y === "bottom" ? maxY : (previous?.y ?? maxY) + offset,
+      x: anchors[dock.x] ?? (previous ? previous.x + offset : anchors.right),
+      y: anchors[dock.y] ?? (previous ? previous.y + offset : anchors.bottom),
     }, metrics)
     if (!force && previous?.x === next.x && previous.y === next.y && this.state.stageSize === width) return
     this.state.stageSize = width

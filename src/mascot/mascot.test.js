@@ -34,9 +34,13 @@ function withInteractions(t, preferences) {
     clearPointer() {}, setHover() {}, triggerReaction() {}, setViewportPointer() {},
   }
   const controller = new InteractionController({
-    engine, uiController: ui, getShellMetrics: () => stageMetrics(1, 1280, 720),
+    engine, uiController: ui, getShellMetrics: () => stageMetrics(ui.getState().mascotScale, 1280, 720),
   })
-  return { ui, controller }
+  const send = (type, clientX, clientY) => window.dispatchEvent(Object.assign(
+    new Event(type, { cancelable: true }),
+    { pointerId: 7, pointerType: "mouse", button: 0, clientX, clientY },
+  ))
+  return { ui, controller, send }
 }
 
 test("legacy defaults defer to the admin model and sequence changes survive a reload", t => {
@@ -75,8 +79,8 @@ test("full size frames the standing model from head to feet at different screen 
     const full = stageMetrics(1.6, width, height)
     assert.ok(full.height * STANDING_FILL >= height * 0.97)
     assert.ok(full.height * STANDING_FILL < height)
-    assert.equal(full.minY, full.maxY)
-    const feet = full.maxY + (full.height + full.bodyHeight) / 2
+    assert.ok(full.maxY - full.minY >= height - 100)
+    const feet = full.anchors.bottom + (full.height + full.bodyHeight) / 2
     assert.ok(Math.abs(feet - (height - 3)) <= 1)
     assert.ok(stageMetrics(1, width, height).bodyHeight < full.bodyHeight)
   }
@@ -90,8 +94,8 @@ test("all corners snap to the figure, survive a reload and follow zoom and resiz
     for (const y of ["top", "bottom"]) {
       const left = x === "left", top = y === "top"
       ui.setPosition({
-        x: left ? metrics.minX + 55 : metrics.maxX - 55,
-        y: top ? metrics.minY + 20 : metrics.maxY - 20,
+        x: left ? metrics.anchors.left + 5 : metrics.anchors.right - 5,
+        y: top ? metrics.anchors.top + 5 : metrics.anchors.bottom - 5,
       })
       ui.snapToEdge(metrics)
       const restored = new UIController()
@@ -99,8 +103,8 @@ test("all corners snap to the figure, survive a reload and follow zoom and resiz
       for (const size of [metrics, stageMetrics(1.6, 1540, 900), stageMetrics(0.8, 1110, 610, 0.36)]) {
         restored.ensurePosition(size)
         const pos = restored.getState().position
-        assert.equal(pos.x, left ? size.minX : size.maxX)
-        assert.equal(pos.y, top ? size.minY : size.maxY)
+        assert.equal(pos.x, size.anchors[x])
+        assert.equal(pos.y, size.anchors[y])
         const visibleSide = pos.x + size.width / 2 + (left ? -1 : 1) * size.bodyWidth / 2
         assert.ok(Math.abs(visibleSide - (left ? 4 : size.viewportWidth - 4)) <= 1)
         restored.openContextMenu(pos.x + size.width / 2, 700, size)
@@ -138,8 +142,8 @@ test("the previous 672px bottom-right limit migrates and free dragging releases 
 })
 
 test("a quick drag consumes the final pointer position, captures only a mesh hit and releases on blur", t => {
-  const { ui, controller } = withInteractions(t, { sfxEnabled: false })
-  const metrics = stageMetrics(1, 1280, 720)
+  const { ui, controller, send } = withInteractions(t, { sfxEnabled: false })
+  const metrics = controller.getShellMetrics()
   ui.ensurePosition(metrics)
   let captured = null
   controller.engine.canvas = {
@@ -148,25 +152,84 @@ test("a quick drag consumes the final pointer position, captures only a mesh hit
     hasPointerCapture: id => captured === id,
     releasePointerCapture: () => { captured = null },
   }
-  const send = (type, clientX, clientY) => window.dispatchEvent(Object.assign(
-    new Event(type, { cancelable: true }),
-    { pointerId: 7, pointerType: "mouse", button: 0, clientX, clientY },
-  ))
   send("pointerdown", 99, 340)
   assert.equal(captured, null)
   send("pointerdown", 100, 340)
   assert.equal(captured, 7)
-  send("pointerup", 100, 1)
+  send("pointerup", 100, 340 + metrics.anchors.top - metrics.anchors.bottom)
   assert.equal(captured, null)
   assert.deepEqual(ui.getState().dock, { x: "right", y: "top" })
   assert.equal(ui.getState().bubble.visible, false)
   send("pointerdown", 100, 50)
-  send("pointermove", 80, 460)
+  send("pointermove", 100, 50 + metrics.anchors.bottom - metrics.anchors.top)
   assert.equal(ui.getState().isDragging, true)
   window.dispatchEvent(new Event("blur"))
   assert.equal(ui.getState().isDragging, false)
   assert.equal(captured, null)
   assert.deepEqual(ui.getState().dock, { x: "right", y: "bottom" })
+})
+
+test("100% drag moves in both directions on each axis and does not spring back on release", t => {
+  const { ui, controller, send } = withInteractions(t, { mascotScale: 1.6, sfxEnabled: false })
+  const metrics = controller.getShellMetrics()
+  ui.ensurePosition(metrics)
+  const initial = ui.getState().position
+  for (const [dx, dy] of [[-35, -25], [32, 25], [-270, 140], [32, -160]]) {
+    ui.resetPosition(metrics)
+    send("pointerdown", 100, 310)
+    send("pointermove", 100 + dx, 310 + dy)
+    const expected = { x: initial.x + dx, y: initial.y + dy }
+    assert.deepEqual(ui.getState().position, expected)
+    send("pointerup", 100 + dx, 310 + dy)
+    assert.deepEqual(ui.getState().position, expected)
+    const restored = new UIController()
+    restored.ensurePosition(metrics)
+    assert.deepEqual(restored.getState().position, expected)
+  }
+})
+
+test("reversing direction at a corner responds immediately while still holding the mascot", t => {
+  const { ui, controller, send } = withInteractions(t, { mascotScale: 1.6 })
+  const metrics = controller.getShellMetrics()
+  ui.ensurePosition(metrics)
+  ui.setPosition({ x: metrics.anchors.left, y: metrics.anchors.top })
+  // Grab near the head and keep pulling after the body reaches both limits.
+  send("pointerdown", 100, 80)
+  send("pointermove", 1, 719)
+  assert.deepEqual(ui.getState().position, { x: metrics.minX, y: metrics.maxY })
+  send("pointermove", 21, 699)
+  const expected = { x: metrics.minX + 20, y: metrics.maxY - 20 }
+  assert.deepEqual(ui.getState().position, expected)
+  send("pointerup", 21, 699)
+  assert.deepEqual(ui.getState().position, expected)
+})
+
+test("all four outer corners stay grabbable, survive resizing, and reset without changing size", t => {
+  const ui = createUI(t, { mascotScale: 1.6 })
+  const metrics = stageMetrics(1.6, 1280, 720)
+  ui.ensurePosition(metrics)
+  for (const left of [true, false]) {
+    for (const top of [true, false]) {
+      ui.setPosition({ x: left ? -5000 : 5000, y: top ? -5000 : 5000 }, { metrics })
+      ui.snapToEdge(metrics)
+      const restored = new UIController()
+      for (const m of [metrics, stageMetrics(1.6, 1590, 940), stageMetrics(1, 1060, 540)]) {
+        restored.ensurePosition(m)
+        const { x, y } = restored.getState().position
+        assert.equal(x, left ? m.minX : m.maxX)
+        assert.equal(y, top ? m.minY : m.maxY)
+        const cx = x + m.width / 2, cy = y + m.height / 2
+        assert.ok(cx >= 20 && cx <= m.viewportWidth - 20)
+        assert.ok(cy >= 49 && cy <= m.viewportHeight - 49)
+      }
+    }
+  }
+  ui.openContextMenu(1, 1, metrics)
+  ui.resetPosition(metrics)
+  const state = new UIController().getState()
+  assert.equal(ui.getState().contextMenuOpen, false)
+  assert.equal(state.mascotScale, 1.6)
+  assert.deepEqual(state.position, { x: metrics.anchors.right, y: metrics.anchors.bottom })
 })
 
 test("camera framing centers an asymmetric mesh and leaves room for gestures", () => {

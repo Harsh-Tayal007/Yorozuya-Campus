@@ -166,10 +166,14 @@ export class InteractionController {
       this.engine.setHover(false)
       this.uiController.setHovered(false)
     }
-    this.uiController.setPosition(
-      { x: session.originX + dx, y: session.originY + dy },
-      { metrics: this.getShellMetrics() },
-    )
+    const metrics = this.getShellMetrics()
+    const x = session.originX + dx
+    const y = session.originY + dy
+    const next = this.uiController.clampPosition({ x, y }, metrics)
+    // Discard travel beyond each edge so reversing direction moves immediately.
+    if (x < metrics.minX || x > metrics.maxX) session.originX = next.x - dx
+    if (y < metrics.minY || y > metrics.maxY) session.originY = next.y - dy
+    this.uiController.setPosition(next)
   }
 
   _releasePointer() {
