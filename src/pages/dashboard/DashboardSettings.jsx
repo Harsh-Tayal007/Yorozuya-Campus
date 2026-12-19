@@ -1004,8 +1004,8 @@ const PreferencesTab = () => {
 
   const handlePushToggle = async () => {
     if (pushSubscribed) {
-      await pushUnsubscribe()
-      toast.success("Push notifications disabled")
+      if (await pushUnsubscribe()) toast.success("Push notifications disabled")
+      else toast.error("Could not disable push notifications")
     } else {
       const result = await pushSubscribe()
       if (result.ok) {

@@ -7,6 +7,7 @@
  */
 
 import { useState, useEffect } from "react";
+import { showLocalNotification } from "@/lib/localNotification";
 import { databases, account } from "@/lib/appwrite";
 import { ID, Query } from "appwrite";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,37 +46,16 @@ const getFired  = () => { try { return new Set(JSON.parse(localStorage.getItem(F
 const markFired = (id) => { const s = getFired(); s.add(id); localStorage.setItem(FIRED_KEY, JSON.stringify([...s])); };
 
 function fireReminder(task) {
-  // 1. Browser notification (if SW available)
-  const SW_PATH = "/push-sw.js";
-  const fire = () => {
-    navigator.serviceWorker?.getRegistration(SW_PATH).then(reg => {
-      if (reg?.active) {
-        reg.showNotification("Unizuya Reminder", {
-          body:  task.title,
-          icon:  "/favicon.ico",
-          badge: "/favicon.ico",
-          tag:   `task-${task.id}`,
-          data:  { url: "/dashboard/tasks" },
-        });
-      } else if (Notification.permission === "granted") {
-        new Notification("Unizuya Reminder", { body: task.title, icon: "/favicon.ico" });
-      }
-    }).catch(() => {
-      if (Notification.permission === "granted")
-        new Notification("Unizuya Reminder", { body: task.title, icon: "/favicon.ico" });
-    });
-  };
-
-  if ("Notification" in window) {
-    if (Notification.permission === "granted") fire();
-  }
-
-  // 2. Inject into notification bell
+  void showLocalNotification({
+    title: "Unizuya Reminder",
+    body: task.title,
+    tag: `task-${task.id}`,
+    url: "/dashboard/tasks",
+  });
   injectTaskNotification(task);
 }
 
 function checkReminders(tasks) {
-  if (!("Notification" in window)) return;
   const fired = getFired();
   const now   = Date.now();
   tasks.forEach(task => {

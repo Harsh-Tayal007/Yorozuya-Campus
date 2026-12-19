@@ -5,7 +5,11 @@ import MascotContextMenu from "./MascotContextMenu"
 import { mascotUI, useMascotAssets } from "./useMascot"
 import { animationUrls, stageMetrics } from "./UIController"
 
-const viewport = () => ({ width: window.innerWidth, height: window.innerHeight })
+// The site's stable scrollbar gutter can consume space even without a scrollbar.
+const viewport = () => ({
+  width: Math.floor(document.documentElement.getBoundingClientRect().width),
+  height: window.innerHeight,
+})
 
 export default function MascotStage({ model, state, interactionRef, adminDefaults, forceDefaults, retry, reset }) {
   const canvas = useRef(null)
@@ -13,11 +17,12 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(false)
   const [screen, setScreen] = useState(viewport)
+  const [aspect, setAspect] = useState(undefined)
   const { data: assets = [] } = useMascotAssets()
   const character = assets.find(asset => asset.fileUrl === model)
   const config = useRef(adminDefaults)
-  const metrics = useMemo(() => stageMetrics(state.mascotScale, screen.width, screen.height),
-    [state.mascotScale, screen])
+  const metrics = useMemo(() => stageMetrics(state.mascotScale, screen.width, screen.height, aspect),
+    [state.mascotScale, screen, aspect])
   const sequence = useMemo(() => {
     if (forceDefaults || !state.sequenceUrls.length) return animationUrls(adminDefaults.default_animations)
     return state.sequenceUrls.slice(0, adminDefaults.max_loop_animations || 5)
@@ -30,18 +35,29 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
   }, [adminDefaults, character])
 
   useLayoutEffect(() => {
+    const shell = canvas.current.closest(".mascot-shell")
+    shell.classList.add("is-sizing")
     mascotUI.ensurePosition(metrics)
-    engine.current?.resize(metrics.width, metrics.height)
-  }, [metrics])
+    if (ready) engine.current.resize(metrics.width, metrics.height)
+    const frame = requestAnimationFrame(() => shell.classList.remove("is-sizing"))
+    return () => cancelAnimationFrame(frame)
+  }, [metrics, ready])
 
   useEffect(() => {
     const resize = () => {
-      setScreen(viewport())
+      const next = viewport()
+      if (screen.width === next.width && screen.height === next.height) return
+      setScreen(next)
       if (mascotUI.getState().contextMenuOpen) mascotUI.closeContextMenu()
     }
     window.addEventListener("resize", resize)
-    return () => window.removeEventListener("resize", resize)
-  }, [])
+    const observer = new ResizeObserver(resize)
+    observer.observe(document.documentElement)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", resize)
+    }
+  }, [screen])
 
   // Each stage owns one canvas and one renderer. Switching models gives the
   // next renderer a fresh canvas even if the previous load is still pending.
@@ -54,6 +70,7 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
         await instance.init()
         if (instance.disposed) return
         document.addEventListener("visibilitychange", sync)
+        setAspect(instance.standingAspect)
         sync()
         setReady(true)
       } catch {
@@ -80,7 +97,10 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
     const controller = new InteractionController({
       engine: instance,
       uiController: mascotUI,
-      getShellMetrics: () => stageMetrics(mascotUI.getState().mascotScale, window.innerWidth, window.innerHeight),
+      getShellMetrics: () => {
+        const { width, height } = viewport()
+        return stageMetrics(mascotUI.getState().mascotScale, width, height, instance.standingAspect)
+      },
       getInteractionConfig: () => config.current,
     })
     interactionRef.current = controller
@@ -102,13 +122,17 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
       style={{
         left: state.position?.x, top: state.position?.y,
         "--mascot-shell-width": size, "--mascot-stage-width": size, "--mascot-stage-height": size,
+        "--mascot-bubble-gap": Math.max(30, metrics.bodyWidth / 2 + 12) + "px",
       }}
       aria-live="polite"
     >
       <div className="mascot-stage">
         <canvas ref={canvas} className="mascot-canvas" aria-label="Interactive 3D mascot" />
         {!ready && (
-          <div className="mascot-stage-overlay">
+          <div className="mascot-stage-overlay" style={{
+            left: Math.max(0, -(state.position?.x ?? 0)),
+            right: Math.max(0, (state.position?.x ?? 0) + metrics.width - screen.width),
+          }}>
             <div className={error ? "mascot-status-card is-error" : "mascot-status-card"}>
               {error ? (
                 <>
@@ -127,7 +151,7 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
           </div>
         )}
       </div>
-      <div className={["mascot-bubble", state.bubble.visible && "is-visible", flip && "bubble-flip-right"].filter(Boolean).join(" ")}
+      <div className={["mascot-bubble", state.bubble.visible && !state.contextMenuOpen && "is-visible", flip && "bubble-flip-right"].filter(Boolean).join(" ")}
         aria-hidden={!state.bubble.visible}>
         {state.bubble.message}
       </div>

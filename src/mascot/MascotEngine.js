@@ -4,6 +4,7 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import { VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy } from "@pixiv/three-vrm-animation";
 import AnimationController from "./AnimationController.js";
 import AssetCacheManager from "./AssetCacheManager.js";
+import { STANDING_FILL } from "./UIController.js";
 
 export class MascotEngine {
   constructor(options) {
@@ -23,6 +24,8 @@ export class MascotEngine {
     this.animationController = new AnimationController();
     this.raycaster = new THREE.Raycaster();
     this.pointerNdc = new THREE.Vector2();
+    this.hitNdc = new THREE.Vector2();
+    this.headScreen = new THREE.Vector3();
     this.interactiveObjects = [];
     this.lastTime = null;
     this.focusPoint = new THREE.Vector3(0, 1.05, 0);
@@ -147,6 +150,38 @@ export class MascotEngine {
     }
 
     this.animationController.attach(vrm);
+    // Measure a standing pose once, before welcome gestures or custom clips.
+    // A VRM in its bind pose has outstretched arms, often as wide as it is tall.
+    this.animationController.update(0);
+    vrm.update(1 / 60);
+    this.frameStandingPose();
+  }
+
+  frameStandingPose() {
+    this.scene.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld(true);
+    const view = new THREE.Matrix4().multiplyMatrices(
+      this.camera.projectionMatrix, this.camera.matrixWorldInverse,
+    );
+    const transform = new THREE.Matrix4();
+    const point = new THREE.Vector3();
+    const bounds = new THREE.Box3();
+    for (const mesh of this.interactiveObjects) {
+      if (!mesh.visible || !mesh.geometry.attributes.position) continue;
+      transform.multiplyMatrices(view, mesh.matrixWorld);
+      for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+        mesh.getVertexPosition(i, point);
+        bounds.expandByPoint(point.applyMatrix4(transform));
+      }
+    }
+    const span = bounds.getSize(new THREE.Vector3());
+    if (!(span.x > 0 && span.y > 0)) return;
+    const center = bounds.getCenter(new THREE.Vector3());
+    this.standingAspect = span.x / span.y;
+    this.camera.zoom = 2 * STANDING_FILL / span.y;
+    // Perspective coordinates span [-1, 1]. Keep the original viewing angle.
+    this.camera.setViewOffset(1, 1,
+      center.x * this.camera.zoom / 2, -center.y * this.camera.zoom / 2, 1, 1);
   }
 
   async loadAnimation(url) {
@@ -231,26 +266,26 @@ export class MascotEngine {
   resize(width, height) {
     if (!this.renderer || !this.camera || width < 2 || height < 2) return;
 
+    // Limit GPU cost on high-DPI and 4K screens without capping the visible size.
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio, this.isMobile ? 1.25 : 1.8),
+      Math.min(window.devicePixelRatio, this.isMobile ? 1.25 : 1.8, 2048 / Math.max(width, height)),
     );
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
 
-  setViewportPointer(
-    clientX,
-    clientY,
-    viewportWidth = window.innerWidth,
-    viewportHeight = window.innerHeight,
-  ) {
-    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
-
-    this.pointerNdc.set(
-      (clientX / viewportWidth) * 2 - 1,
-      -(clientY / viewportHeight) * 2 + 1,
-    );
+  setViewportPointer(clientX, clientY) {
+    if (!this.camera || !this.vrm?.lookAt || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    // A docked character looks toward the pointer relative to its own head.
+    const head = this.vrm.humanoid.getRawBoneNode("head");
+    if (head) head.getWorldPosition(this.headScreen).project(this.camera);
+    else this.headScreen.set(0, 0.7, 0);
+    const x = (clientX - rect.left) / rect.width * 2 - 1 - this.headScreen.x;
+    const y = 1 - (clientY - rect.top) / rect.height * 2 - this.headScreen.y;
+    this.pointerNdc.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(y, -1, 1));
     this.hasPointer = true;
   }
 
@@ -299,18 +334,16 @@ export class MascotEngine {
       return null;
     }
 
-    const ndc = new THREE.Vector2(
+    this.hitNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
 
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.interactiveObjects, true);
+    this.raycaster.setFromCamera(this.hitNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.interactiveObjects, false);
     if (hits.length === 0) return null;
 
-    // Recompute the CURRENT world-space bounding box of the scaled VRM scene.
-    // This is the only reliable way to get accurate min/max Y after scaling.
-    const worldBox = new THREE.Box3().setFromObject(this.vrm.scene);
+    const worldBox = this.boundingBox.setFromObject(this.vrm.scene);
     const minY   = worldBox.min.y;
     const totalH = (worldBox.max.y - minY) || 1;
     const ratio  = (hits[0].point.y - minY) / totalH; // 0 = feet, 1 = top of head

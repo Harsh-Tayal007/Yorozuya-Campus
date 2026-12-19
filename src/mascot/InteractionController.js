@@ -63,6 +63,7 @@ export class InteractionController {
     window.removeEventListener("blur", this._onWindowPointerCancel)
     window.removeEventListener("mascot-test-interaction", this._onTestInteraction)
 
+    this._releasePointer()
     this.unsubscribe()
     this._stopPlayback()
     this._finishGoodbye()
@@ -100,7 +101,7 @@ export class InteractionController {
     this.consumedPointer = null
     if (event.button !== 0 || event.isPrimary === false || this.dragSession) return
     const state = this.uiController.getState()
-    if (state.contextMenuOpen) return
+    if (state.contextMenuOpen || this.goodbye) return
 
     // Precise pixel-perfect hit test against the 3D mascot mesh
     const zone = this.engine.hitTest(event.clientX, event.clientY)
@@ -110,7 +111,10 @@ export class InteractionController {
     event.stopPropagation()
     if (event.cancelable) event.preventDefault()
 
-    const origin = state.position ?? { x: window.innerWidth - 300, y: window.innerHeight - 300 }
+    // Capture only after a mesh hit. Transparent canvas pixels remain click-through.
+    this.engine.canvas?.setPointerCapture?.(event.pointerId)
+    const rect = this.engine.canvas?.getBoundingClientRect()
+    const origin = rect ? { x: rect.left, y: rect.top } : state.position ?? { x: 0, y: 0 }
 
     this.dragSession = {
       pointerId: event.pointerId,
@@ -134,33 +138,7 @@ export class InteractionController {
       event.stopPropagation()
       if (event.cancelable) event.preventDefault()
 
-      const deltaX = event.clientX - this.dragSession.startX
-      const deltaY = event.clientY - this.dragSession.startY
-      const threshold = this.dragSession.pointerType === "touch" ? CLICK_DISTANCE_TOUCH : CLICK_DISTANCE_MOUSE
-
-      if (!this.dragSession.dragging && Math.hypot(deltaX, deltaY) >= threshold) {
-        this.dragSession.dragging = true
-        this.uiController.setDragging(true)
-        this.hovered = false
-        this.engine.setHover(false)
-        this.uiController.setHovered(false)
-      }
-
-      if (this.dragSession.dragging) {
-        const shellMetrics = this.getShellMetrics()
-        const nextPosition = this.uiController.clampPosition(
-          {
-            x: this.dragSession.originX + deltaX,
-            y: this.dragSession.originY + deltaY,
-          },
-          {
-            ...shellMetrics,
-            viewportWidth: window.innerWidth,
-            viewportHeight: window.innerHeight,
-          },
-        )
-        this.uiController.setPosition(nextPosition)
-      }
+      this._moveDrag(event)
       return
     }
 
@@ -175,6 +153,34 @@ export class InteractionController {
     }
   }
 
+  _moveDrag(event) {
+    const session = this.dragSession
+    const dx = event.clientX - session.startX
+    const dy = event.clientY - session.startY
+    if (!session.dragging) {
+      const threshold = session.pointerType === "touch" ? CLICK_DISTANCE_TOUCH : CLICK_DISTANCE_MOUSE
+      if (Math.hypot(dx, dy) < threshold) return
+      session.dragging = true
+      this.uiController.setDragging(true)
+      this.hovered = false
+      this.engine.setHover(false)
+      this.uiController.setHovered(false)
+    }
+    this.uiController.setPosition(
+      { x: session.originX + dx, y: session.originY + dy },
+      { metrics: this.getShellMetrics() },
+    )
+  }
+
+  _releasePointer() {
+    const canvas = this.engine.canvas
+    const session = this.dragSession
+    this.dragSession = null
+    if (session && canvas?.hasPointerCapture?.(session.pointerId)) {
+      canvas.releasePointerCapture(session.pointerId)
+    }
+  }
+
   _onWindowPointerUp(event) {
     if (!this.dragSession || this.dragSession.pointerId !== event.pointerId) return
 
@@ -182,20 +188,13 @@ export class InteractionController {
     if (event.cancelable) event.preventDefault()
 
     this.consumedPointer = { x: event.clientX, y: event.clientY }
+    this._moveDrag(event)
     const { dragging, pointerType } = this.dragSession
-    this.dragSession = null
+    this._releasePointer()
     this.uiController.setDragging(false)
 
     if (dragging) {
-      this.uiController.persistPrefs()
-      
-      const shellMetrics = this.getShellMetrics()
-      this.uiController.snapToEdge({
-        ...shellMetrics,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      })
-      
+      this.uiController.snapToEdge(this.getShellMetrics())
       return
     }
 
@@ -365,7 +364,8 @@ export class InteractionController {
   _onWindowPointerCancel(event) {
     this.consumedPointer = null
     if (event.type === "blur" || this.dragSession?.pointerId === event.pointerId) {
-      this.dragSession = null
+      if (this.dragSession?.dragging) this.uiController.snapToEdge(this.getShellMetrics())
+      this._releasePointer()
       this.uiController.setDragging(false)
     }
     this.hovered = false
@@ -379,11 +379,14 @@ export class InteractionController {
     if (!this.engine.hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
     event.stopPropagation()
-    this.uiController.openContextMenu(event.clientX, event.clientY)
+    this.hovered = false
+    this.engine.setHover(false)
+    this.uiController.setHovered(false)
+    this.uiController.openContextMenu(event.clientX, event.clientY, this.getShellMetrics())
   }
 
   _onWheel(event) {
-    if (event.ctrlKey || !event.deltaY || this.uiController.getState().contextMenuOpen) return
+    if (event.ctrlKey || this.dragSession || !event.deltaY || this.uiController.getState().contextMenuOpen) return
     if (!this.engine.hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
     event.stopPropagation()

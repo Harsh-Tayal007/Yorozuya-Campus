@@ -1,62 +1,50 @@
-﻿// src/services/pushSubscriptionService.js
-import { databases, ID } from "@/lib/appwrite"
-import { Query } from "appwrite"
+import { databases, ID, Query } from "@/lib/appwrite"
 
 const DB  = import.meta.env.VITE_APPWRITE_DATABASE_ID
 const COL = import.meta.env.VITE_APPWRITE_PUSH_SUBSCRIPTIONS_COLLECTION_ID
-const VAPID_PUBLIC = import.meta.env.VITE_VAPID_PUBLIC_KEY
 
-function urlBase64ToUint8Array(b64) {
-  const padding = "=".repeat((4 - b64.length % 4) % 4)
-  const base64  = (b64 + padding).replace(/-/g, "+").replace(/_/g, "/")
-  return Uint8Array.from(atob(base64), c => c.charCodeAt(0))
-}
-
-export async function subscribeToPush(userId) {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null
-
-  const permission = await Notification.requestPermission()
-  if (permission !== "granted") return null
-
-  const reg = await navigator.serviceWorker.ready
-  
-  // Check if already subscribed
-  const existing = await reg.pushManager.getSubscription()
-  const sub = existing ?? await reg.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC),
-  })
-
-  const { endpoint, keys: { p256dh, auth } } = sub.toJSON()
-
-  // Avoid duplicate docs - check if this endpoint already stored
-  const already = await databases.listDocuments(DB, COL, [
+async function findSubscription(endpoint) {
+  if (!COL) return null
+  const result = await databases.listDocuments(DB, COL, [
     Query.equal("endpoint", endpoint),
     Query.limit(1),
   ])
-  if (already.total > 0) return sub  // already registered
+  return result.documents[0] ?? null
+}
 
+// Restoring an existing browser subscription must never enroll another account.
+export async function hasPushSubscription(userId, sub) {
+  const doc = await findSubscription(sub.endpoint)
+  return doc?.userId === userId
+}
+
+// Use the same collection that attendance and changelog notifications read.
+export async function savePushSubscription(userId, sub) {
+  if (!COL || !userId) throw new Error("Push is not configured")
+  const { endpoint, keys: { p256dh, auth } } = sub.toJSON()
+  const doc = await findSubscription(endpoint)
+  if (doc) {
+    if (doc.userId !== userId) throw new Error("Subscription belongs to another account")
+    return
+  }
   await databases.createDocument(DB, COL, ID.unique(), {
     userId, endpoint, p256dh, auth,
   })
-
-  return sub
 }
 
 export async function unsubscribeFromPush() {
   if (!("serviceWorker" in navigator)) return
-  const reg = await navigator.serviceWorker.ready
-  const sub = await reg.pushManager.getSubscription()
+  // A failed registration must never prevent logout.
+  const reg = await navigator.serviceWorker.getRegistration("/")
+  const sub = await reg?.pushManager?.getSubscription()
   if (!sub) return
-  
-  const { endpoint } = sub.toJSON()
-  await sub.unsubscribe()
+  if (!await sub.unsubscribe()) throw new Error("Could not disable push notifications")
 
-  // Remove from Appwrite
-  const docs = await databases.listDocuments(DB, COL, [
-    Query.equal("endpoint", endpoint),
-    Query.limit(1),
-  ])
-  if (docs.total > 0)
-    await databases.deleteDocument(DB, COL, docs.documents[0].$id)
+  // A remote cleanup failure cannot re-enable a revoked browser subscription.
+  try {
+    const doc = await findSubscription(sub.endpoint)
+    if (doc) await databases.deleteDocument(DB, COL, doc.$id)
+  } catch {
+    console.warn("[Push] Could not remove the expired subscription from Appwrite")
+  }
 }

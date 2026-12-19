@@ -1,10 +1,10 @@
-﻿/**
- * usePushNotifications.js
- * Place at: src/hooks/usePushNotifications.js
- */
-
 import { useState, useEffect, useCallback, useRef } from "react";
-import { databases } from "@/lib/appwrite";
+import { showLocalNotification } from "@/lib/localNotification";
+import {
+  hasPushSubscription,
+  savePushSubscription,
+  unsubscribeFromPush,
+} from "@/services/notification/pushSubscriptionService";
 import { useAuth } from "@/context/AuthContext";
 import {
   fetchCloudflareWorker,
@@ -13,10 +13,6 @@ import {
 
 const VAPID_KEY        = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const PUSH_WORKER_URL  = import.meta.env.VITE_PUSH_WORKER_URL;
-const DB_ID            = import.meta.env.VITE_APPWRITE_DATABASE_ID;
-const USERS_COL        = import.meta.env.VITE_APPWRITE_USERS_COLLECTION_ID;
-const LS_SUB_KEY       = "unizuya_push_sub";
-const LS_OPTED_IN_KEY  = "unizuya_push_opted_in";
 
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -26,7 +22,8 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 export function usePushNotifications() {
-  const { currentUser } = useAuth();
+  const { currentUser, userDocId } = useAuth();
+  const userId = userDocId && currentUser?.$id;
 
   const isLocalhost = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   const isSecure    = location.protocol === "https:" || isLocalhost;
@@ -37,141 +34,121 @@ export function usePushNotifications() {
     "Notification"  in window    &&
     isSecure;
 
-  const [subscribed, setSubscribed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    const optedIn    = localStorage.getItem(LS_OPTED_IN_KEY) === "1";
-    const notDenied  = !("Notification" in window) || Notification.permission !== "denied";
-    return optedIn && notDenied;
-  });
-
-  const [permission, setPermission] = useState(() =>
-    "Notification" in window ? Notification.permission : "unsupported"
-  );
+  const [channel, setChannel] = useState(null);
+  const [permission, setPermission] = useState(() => window.Notification?.permission ?? "unsupported");
   const [loading, setLoading] = useState(false);
-  const swRegRef = useRef(null);
+  const subscribed = Boolean(userId && channel?.userId === userId && permission === "granted");
+  const operation = useRef(0);
 
-  // ── Register the EXISTING Vite PWA SW (dev-sw.js / sw.js) ────────────────
-  // We do NOT register a separate push-sw.js - it can't claim scope "/" because
-  // the PWA SW already owns it. Instead we use the PWA SW for background push
-  // and Notification API with onclick for foreground/in-tab navigation.
+  // Use the PWA registration. Only an explicit action may create a subscription.
   useEffect(() => {
-    if (!supported) return;
-    navigator.serviceWorker.ready
-      .then(reg => {
-        swRegRef.current = reg;
-        if (!isLocalhost) return reg.pushManager.getSubscription();
-        return null;
-      })
-      .then(sub => {
-        if (sub) {
-          setSubscribed(true);
-          localStorage.setItem(LS_OPTED_IN_KEY, "1");
-          localStorage.setItem(LS_SUB_KEY, JSON.stringify(sub));
-        } else if (isLocalhost && localStorage.getItem(LS_OPTED_IN_KEY) === "1") {
-          setSubscribed(true);
-        } else if (!sub && !isLocalhost) {
-          setSubscribed(false);
-          localStorage.removeItem(LS_OPTED_IN_KEY);
-          localStorage.removeItem(LS_SUB_KEY);
-        }
-      })
-      .catch(err => console.warn("[Push] SW ready failed:", err));
-  }, [supported, isLocalhost]);
+    try {
+      // Older versions stored subscription keys on disk. PushManager owns them now.
+      localStorage.removeItem("unizuya_push_sub");
+      localStorage.removeItem("unizuya_push_opted_in");
+    } catch { /* Storage may be disabled. */ }
+    if (!supported || !userId || Notification.permission !== "granted") return;
+    const id = ++operation.current;
+    let cancelled = false;
+    async function restore() {
+      if (isLocalhost) {
+        if (localStorage.getItem("unizuya_local_notifications") === userId) setChannel({ userId });
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      if (cancelled || operation.current !== id) return;
+      const sub = await reg.pushManager.getSubscription();
+      const saved = sub && await hasPushSubscription(userId, sub);
+      if (!cancelled && operation.current === id) {
+        setChannel(saved ? { userId, sub: sub.toJSON() } : null);
+      }
+    }
+    restore().catch(() => console.warn("[Push] Could not restore this device's subscription"));
+    return () => { cancelled = true; };
+  }, [supported, userId, isLocalhost]);
 
-  // ── Watch permission ──────────────────────────────────────────────────────
   useEffect(() => {
-    if (!supported) return;
-    navigator.permissions?.query({ name: "notifications" }).then(status => {
-      setPermission(status.state === "prompt" ? "default" : status.state);
-      status.onchange = () => {
-        const p = status.state === "prompt" ? "default" : status.state;
-        setPermission(p);
-        if (status.state === "denied") {
-          setSubscribed(false);
-          localStorage.removeItem(LS_OPTED_IN_KEY);
-        }
-      };
-    });
+    if (!supported || !navigator.permissions?.query) return;
+    let active = true;
+    let status;
+    const sync = () => {
+      setPermission(Notification.permission);
+      if (Notification.permission !== "granted") {
+        operation.current++;
+        setChannel(null);
+      }
+    };
+    navigator.permissions.query({ name: "notifications" }).then(result => {
+      if (!active) return;
+      status = result;
+      status.addEventListener?.("change", sync);
+      sync();
+    }).catch(() => { /* Safari can expose permissions without a notifications query. */ });
+    return () => {
+      active = false;
+      status?.removeEventListener?.("change", sync);
+    };
   }, [supported]);
 
-  // ── Subscribe ─────────────────────────────────────────────────────────────
   const subscribe = useCallback(async () => {
-    if (!supported || loading) return { ok: false, reason: "unsupported" };
+    if (!supported || !userId || loading) return { ok: false, reason: "unsupported" };
+    operation.current++;
     setLoading(true);
-
     try {
       const perm = await Notification.requestPermission();
       setPermission(perm);
-      if (perm !== "granted") { setLoading(false); return { ok: false, reason: "denied" }; }
+      if (perm !== "granted") return { ok: false, reason: "denied" };
 
-      // localhost: skip PushManager, just mark opted-in
       if (isLocalhost) {
-        setSubscribed(true);
-        localStorage.setItem(LS_OPTED_IN_KEY, "1");
-        setLoading(false);
+        try { localStorage.setItem("unizuya_local_notifications", userId); } catch { /* Session only. */ }
+        setChannel({ userId });
         return { ok: true, localOnly: true };
       }
 
-      // https: use the already-registered PWA SW
-      const reg = swRegRef.current ?? await navigator.serviceWorker.ready;
-      swRegRef.current = reg;
-
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_KEY),
-        });
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      if (!reg?.active || !VAPID_KEY) return { ok: false, reason: "unavailable" };
+      const existing = await reg.pushManager.getSubscription();
+      const sub = existing ?? await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_KEY),
+      });
+      try {
+        await savePushSubscription(userId, sub);
+      } catch (error) {
+        if (!existing) await sub.unsubscribe();
+        throw error;
       }
-
-      const subJson = JSON.parse(JSON.stringify(sub));
-
-      if (currentUser?.$id) {
-        try {
-          await databases.updateDocument(DB_ID, USERS_COL, currentUser.$id, {
-            pushSubscription: JSON.stringify(subJson),
-          });
-        } catch (e) { console.warn("[Push] Appwrite save failed:", e.message); }
-      }
-
-      localStorage.setItem(LS_SUB_KEY, JSON.stringify(subJson));
-      localStorage.setItem(LS_OPTED_IN_KEY, "1");
-      setSubscribed(true);
-      setLoading(false);
+      const subJson = sub.toJSON();
+      setChannel({ userId, sub: subJson });
       return { ok: true, sub: subJson };
-
-    } catch (err) {
-      console.error("[Push] Subscribe failed:", err);
+    } catch {
+      return { ok: false, reason: "unavailable" };
+    } finally {
       setLoading(false);
-      return { ok: false, reason: err.message };
     }
-  }, [supported, loading, currentUser, isLocalhost]);
+  }, [supported, loading, userId, isLocalhost]);
 
-  // ── Unsubscribe ───────────────────────────────────────────────────────────
   const unsubscribe = useCallback(async () => {
-    if (!supported) return;
+    if (!supported || loading) return false;
+    operation.current++;
     setLoading(true);
     try {
-      if (!isLocalhost) {
-        const reg = swRegRef.current ?? await navigator.serviceWorker.ready;
-        const sub = await reg?.pushManager.getSubscription();
-        await sub?.unsubscribe();
-        if (currentUser?.$id) {
-          try { await databases.updateDocument(DB_ID, USERS_COL, currentUser.$id, { pushSubscription: null }); } catch {}
-        }
-      }
-      localStorage.removeItem(LS_SUB_KEY);
-      localStorage.removeItem(LS_OPTED_IN_KEY);
-      setSubscribed(false);
-    } catch (err) { console.error("[Push] Unsubscribe failed:", err); }
-    setLoading(false);
-  }, [supported, currentUser, isLocalhost]);
+      if (isLocalhost) {
+        try { localStorage.removeItem("unizuya_local_notifications"); } catch { /* Session only. */ }
+      } else await unsubscribeFromPush();
+      setChannel(null);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, [supported, loading, isLocalhost]);
 
-  // ── sendViaWorker ─────────────────────────────────────────────────────────
   const sendViaWorker = useCallback(async ({ title, body, url, tag, type, subscription }) => {
     if (!PUSH_WORKER_URL) return false;
     try {
-      const sub = subscription ?? JSON.parse(localStorage.getItem(LS_SUB_KEY) ?? "null");
+      const sub = subscription ?? (subscribed && channel?.sub);
       if (!sub) return false;
       const res = await fetchCloudflareWorker(`${PUSH_WORKER_URL}/send`, {
         timeoutMs: 8_000,
@@ -187,32 +164,11 @@ export function usePushNotifications() {
       }
       return false;
     }
-  }, []);
+  }, [subscribed, channel]);
 
-  // ── sendLocal - uses Notification API with onclick for navigation ─────────
-  // Key fix: attach onclick BEFORE showing so click redirects the page.
   const sendLocal = useCallback(({ title = "Unizuya", body = "", url = "/dashboard", tag }) => {
-    if (!("Notification" in window)) return;
-    if (localStorage.getItem(LS_OPTED_IN_KEY) !== "1") return;
-    if (Notification.permission !== "granted") return;
-
-    const absoluteUrl = url.startsWith("http") ? url : window.location.origin + url;
-
-    // Use new Notification() directly - onclick works reliably in-tab
-    const n = new Notification(title, {
-      body,
-      icon:  "/favicon.ico",
-      badge: "/favicon.ico",
-      tag,
-    });
-
-    // onclick navigates to the correct URL
-    n.onclick = (e) => {
-      e.preventDefault();
-      window.focus();
-      window.location.href = absoluteUrl;
-    };
-  }, []);
+    if (subscribed) return showLocalNotification({ title, body, url, tag });
+  }, [subscribed]);
 
   return {
     supported, subscribed, permission, loading, isLocalhost,
