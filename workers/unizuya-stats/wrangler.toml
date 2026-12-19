@@ -1,0 +1,20 @@
+name = "unizuya-stats"
+main = "index.js"
+compatibility_date = "2026-03-28"
+keep_vars = true
+
+# Existing AI limits and scan quotas stay in their original namespace.
+[[kv_namespaces]]
+binding = "STATS_KV"
+id = "c883f380bcaa4b0194b4527faa7a8ef1"
+
+[[durable_objects.bindings]]
+name = "STATS_COUNTER"
+class_name = "StatsCounter"
+
+[[migrations]]
+tag = "stats-sqlite-v1"
+new_sqlite_classes = ["StatsCounter"]
+
+[triggers]
+crons = ["5 0 * * *"]
