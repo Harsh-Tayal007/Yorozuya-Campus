@@ -1,30 +1,81 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import path from "path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   
   const env = loadEnv(mode, process.cwd(), "");
+  const shell = new Set();
 
   return {
     plugins: [
       tailwindcss(),
       react(),
+      {
+        name: "unizuya-offline-shell",
+        apply: "build",
+        generateBundle(_, bundle) {
+          shell.clear();
+          const include = (chunk) => {
+            if (chunk?.type !== "chunk" || shell.has(chunk.fileName)) return;
+            shell.add(chunk.fileName);
+            for (const file of chunk.imports) include(bundle[file]);
+          };
+          // Follow Rollup's actual imports. Avoid eagerly fetching the 3D engine,
+          // editors for individual routes, PDF exports and other optional tools.
+          for (const chunk of Object.values(bundle)) {
+            if (chunk.type !== "chunk") continue;
+            const id = chunk.facadeModuleId ?? "";
+            if (chunk.isEntry || id.includes("/components/home/") ||
+                id.includes("/react-query-persist-client/") ||
+                id.includes("/query-async-storage-persister/") || id.includes("/idb-keyval/")) {
+              include(chunk);
+            }
+          }
+        },
+      },
       VitePWA({
         registerType: "autoUpdate",
-        devOptions: { enabled: true, type: "module" },
+        injectRegister: "script-defer",
+        devOptions: { enabled: true, type: "classic", disableRuntimeConfig: true },
         workbox: {
-          globPatterns: ["**/*.{html,css,woff2}"],
-          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+          importScripts: ["/push-sw.js"],
+          globPatterns: ["index.html", "registerSW.js", "assets/**/*.{js,css,woff2}", "apple-touch-icon.png", "favicon-96x96.png"],
+          manifestTransforms: [
+            async entries => ({
+              manifest: entries.filter(({ url }) => !url.endsWith(".js") || url === "registerSW.js" || shell.has(url)),
+              warnings: [],
+            }),
+          ],
+          // A cached index can point to chunks removed by the latest deployment.
+          // Fetch navigations online and only use the precached shell offline.
+          directoryIndex: null,
+          navigateFallback: command === "serve" ? "index.html" : null,
+          cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
-              urlPattern: /\.(?:js)$/,
-              handler: "StaleWhileRevalidate",
+              urlPattern: ({ request, sameOrigin, url }) =>
+                sameOrigin && request.mode === "navigate" &&
+                !/^\/(?:api|assets|mascot)(?:\/|$)/.test(url.pathname) &&
+                !/\.(?:xml|txt|json|webmanifest|js|css|png|svg|ico|pdf)$/i.test(url.pathname),
+              handler: "NetworkOnly",
+              options: { precacheFallback: { fallbackURL: "/index.html" } },
+            },
+            {
+              urlPattern: ({ url, sameOrigin }) =>
+                sameOrigin && /^\/assets\/.+-[\w-]{8}\.js$/.test(url.pathname) && !url.search,
+              handler: "CacheFirst",
               options: {
-                cacheName: "js-cache",
-                expiration: { maxEntries: 60 },
+                cacheName: "unizuya-route-chunks-v1",
+                expiration: { maxEntries: 60, maxAgeSeconds: 30 * 86400 },
+                plugins: [{
+                  cacheWillUpdate: async ({ response }) =>
+                    response.status === 200 && /javascript/i.test(response.headers.get("content-type"))
+                      ? response : null,
+                }],
               },
             },
           ],
@@ -50,8 +101,8 @@ export default defineConfig(({ mode }) => {
             { src: "pwa-512-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
           ],
           screenshots: [
-            { src: "screenshots/desktop.png", sizes: "1280x720", type: "image/png", form_factor: "wide",   label: "Unizuya - Home"      },
-            { src: "screenshots/mobile.png",  sizes: "390x844",  type: "image/png", form_factor: "narrow", label: "Unizuya - Dashboard" },
+            { src: "screenshots/desktop.png", sizes: "2560x1440", type: "image/png", form_factor: "wide",   label: "Unizuya - Home"      },
+            { src: "screenshots/mobile.png",  sizes: "780x1688",  type: "image/png", form_factor: "narrow", label: "Unizuya - Dashboard" },
           ],
         },
       }),
@@ -100,7 +151,7 @@ export default defineConfig(({ mode }) => {
     },
 
     resolve: {
-      alias: { "@": path.resolve(__dirname, "./src") },
+      alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },
   };
 });

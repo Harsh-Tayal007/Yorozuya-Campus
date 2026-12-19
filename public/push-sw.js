@@ -1,10 +1,4 @@
-﻿/**
- * push-sw.js - /public/push-sw.js
- */
-
-self.addEventListener("install",  () => self.skipWaiting());
-self.addEventListener("activate", e  => e.waitUntil(self.clients.claim()));
-
+// Imported by the generated service worker at /sw.js. It owns activation and caching.
 // ── Push received ─────────────────────────────────────────────────────────────
 self.addEventListener("push", (event) => {
   let data = {};
@@ -45,31 +39,18 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   if (event.action === "dismiss") return;
 
-  const path      = event.notification.data?.url ?? "/dashboard";
-  const targetUrl = path.startsWith("http")
-    ? path
-    : self.location.origin + path;
+  const fallback = new URL("/dashboard", self.location.origin);
+  let target = fallback;
+  try {
+    const url = new URL(event.notification.data?.url || "/dashboard", self.location.origin);
+    if (url.origin === self.location.origin && url.protocol === self.location.protocol) target = url;
+  } catch { /* Malformed links open the dashboard. */ }
 
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then(async (clients) => {
-        const existing = clients.find(c =>
-          new URL(c.url).origin === self.location.origin
-        );
-
-        if (existing) {
-          await existing.focus();
-          existing.postMessage({ type: "SW_NAVIGATE", url: targetUrl });
-          return;
-        }
-
-        return self.clients.openWindow(targetUrl);
-      })
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      const existing = clients.find(client => client.url === target.href);
+      // Do not replace an unrelated tab that may have unsaved work.
+      return existing ? existing.focus() : self.clients.openWindow(target.href);
+    }),
   );
-});
-
-// ── Message from app ──────────────────────────────────────────────────────────
-self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });

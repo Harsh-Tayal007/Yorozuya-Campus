@@ -28,41 +28,14 @@ const LS_SEEN = "unizuya_tasks_seen";
 
 const formatDate = iso => iso ? new Date(iso).toLocaleDateString("en-IN", { day:"2-digit", month:"short", year:"numeric" }) : "";
 const daysLeft   = iso => iso ? Math.ceil((new Date(iso) - new Date()) / 86400000) : null;
-const requestNotif = () => { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); };
+function requestReminderPermission() {
+  if (window.Notification?.permission === "default") {
+    Notification.requestPermission().catch(() => { /* In-app reminders still work. */ });
+  }
+}
 
-// ── Reminder system ───────────────────────────────────────────────────────────
-// Polls every 30s - works on localhost (http) where SW push is blocked.
-// Fired reminders stored in localStorage to prevent duplicate notifications.
 const FIRED_KEY = "unizuya_fired_reminders";
 const getFired  = () => { try { return new Set(JSON.parse(localStorage.getItem(FIRED_KEY)||"[]")); } catch { return new Set(); } };
-const markFired = (id) => { const s = getFired(); s.add(id); localStorage.setItem(FIRED_KEY, JSON.stringify([...s])); };
-
-function scheduleReminders(tasks) {
-  if (Notification.permission !== "granted") return;
-  const fired = getFired();
-  const now   = Date.now();
-  tasks.forEach(task => {
-    if (!task.reminder || task.done || fired.has(task.id)) return;
-    const at = new Date(task.reminder).getTime();
-    if (at <= now) {
-      markFired(task.id);
-      new Notification("Unizuya Reminder", {
-        body: task.title,
-        icon: "/favicon.ico",
-        tag:  task.id,
-      });
-    }
-  });
-}
-
-function useReminderPoller(tasks) {
-  useEffect(() => {
-    if (!("Notification" in window)) return;
-    scheduleReminders(tasks);
-    const id = setInterval(() => scheduleReminders(tasks), 30_000);
-    return () => clearInterval(id);
-  }, [tasks]);
-}
 
 // ── PDF Export (NO emojis - jsPDF built-in fonts can't render them) ────────────
 async function exportTasksPDF(tasks) {
@@ -812,6 +785,7 @@ function EditTaskModal({ task, onClose, onSave }) {
     setSaving(true);
     // Clear fired reminder if reminder was changed so it can fire again
     if (form.reminder !== task.reminder && form.reminder) {
+      requestReminderPermission();
       const s = getFired(); s.delete(task.id);
       localStorage.setItem(FIRED_KEY, JSON.stringify([...s]));
     }
@@ -919,7 +893,13 @@ function AddTaskModal({ onClose, onAdd }) {
   const [form, setForm]   = useState({ title:"", description:"", priority:"medium", subject:"", dueDate:"", reminder:"", subtasks:[] });
   const [saving, setSaving] = useState(false);
   const set = (k,v) => setForm(f => ({...f,[k]:v}));
-  const submit = async () => { if (!form.title.trim()||saving) return; setSaving(true); await onAdd(form); onClose(); };
+  const submit = async () => {
+    if (!form.title.trim() || saving) return;
+    setSaving(true);
+    if (form.reminder) requestReminderPermission();
+    await onAdd(form);
+    onClose();
+  };
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -1016,9 +996,6 @@ function AddTaskModal({ onClose, onAdd }) {
 export default function TaskTracker() {
   const { tasks, loading, userId, addTask, toggleTask, deleteTask, updateTask } = useTaskStore();
 
-  // ── Reminder poller (fires on every 30s tick, survives route changes) ──
-  useReminderPoller(tasks);
-
   const [showAdd,        setShowAdd]        = useState(false);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => !localStorage.getItem(LS_SEEN));
@@ -1092,7 +1069,7 @@ export default function TaskTracker() {
                 </svg>
               </button>
             </Tooltip>
-            <button onClick={() => { requestNotif(); setShowAdd(true); }}
+            <button onClick={() => setShowAdd(true)}
               className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-violet-500 hover:bg-violet-600 text-white text-sm font-semibold rounded-xl transition-colors shadow-sm shadow-violet-200 dark:shadow-violet-900/30">
               <span className="text-base leading-none">+</span>
               <span className="hidden sm:inline">New Task</span>

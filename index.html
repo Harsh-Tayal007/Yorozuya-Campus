@@ -7,7 +7,8 @@
     <!-- Theme: run before paint to avoid flash -->
     <script>
       (function () {
-        const storedTheme = localStorage.getItem("theme");
+        let storedTheme;
+        try { storedTheme = localStorage.getItem("theme"); } catch { /* Use system theme. */ }
         const prefersDark = window.matchMedia(
           "(prefers-color-scheme: dark)",
         ).matches;
@@ -28,10 +29,11 @@
 
     <!-- ── PWA / iOS meta ───────────────────────────────────── -->
     <meta name="theme-color" content="#0b0f19" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       name="apple-mobile-web-app-status-bar-style"
-      content="black-translucent"
+      content="default"
     />
     <meta name="apple-mobile-web-app-title" content="Unizuya" />
 
@@ -144,7 +146,19 @@
          crossorigin="anonymous"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- React replaces this on mount. Offer recovery if the entry script never loads. -->
+      <div id="startup-recovery" hidden style="padding:2rem;text-align:center;font:16px system-ui;background:#0b0f19;color:white">
+        <p>Unizuya is taking longer than expected. Check your connection and try again.</p>
+        <button type="button" onclick="location.reload()" style="padding:.75rem 1.25rem;border-radius:.75rem">Reload</button>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        const recovery = document.getElementById("startup-recovery");
+        if (recovery) recovery.hidden = false;
+      }, 12000);
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

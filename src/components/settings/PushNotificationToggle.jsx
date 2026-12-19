@@ -7,11 +7,11 @@
  *   <PushNotificationToggle />
  */
 
-import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { usePush } from "@/context/PushNotificationContext";
 
 export default function PushNotificationToggle() {
   const { supported, subscribed, permission, loading, subscribe, unsubscribe } =
-    usePushNotifications();
+    usePush();
 
   if (!supported) {
     return (

@@ -13,7 +13,7 @@ import { ROLE_PERMISSIONS } from "@/config/permissions"
 import { deleteCloudinaryImage } from "@/lib/deleteCloudinaryImage"
 import { upsertSavedAccount, vaultStore, vaultRefreshTTL } from "@/lib/savedAccounts"
 import { getActiveBan } from "@/services/moderation/banService"
-import { subscribeToPush, unsubscribeFromPush } from "@/services/notification/pushSubscriptionService"
+import { unsubscribeFromPush } from "@/services/notification/pushSubscriptionService"
 import { sendVerificationEmail } from "@/services/auth/emailVerificationService"
 
 const AuthContext = createContext(null)
@@ -46,27 +46,6 @@ const buildCurrentUser = (accountUser, userDoc) => ({
   ui_prefs_locked:    userDoc.ui_prefs_locked    ?? false,
   ui_prefs_reset_at:  userDoc.ui_prefs_reset_at  ?? null,
 })
-
-// ── Defer SW registration completely off critical path ───────────────────────
-function deferRegisterAndSubscribe(userId) {
-  const run = () => registerAndSubscribe(userId)
-  if (typeof requestIdleCallback !== "undefined") {
-    requestIdleCallback(run, { timeout: 3000 })
-  } else {
-    setTimeout(run, 2000)
-  }
-}
-
-async function registerAndSubscribe(userId) {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return
-  try {
-    await navigator.serviceWorker.register("/push-sw.js", { scope: "/" })
-    await navigator.serviceWorker.ready
-    await subscribeToPush(userId)
-  } catch (e) {
-    console.warn("Push subscription failed:", e)
-  }
-}
 
 // ── sessionStorage helpers ───────────────────────────────────────────────────
 function readSessionCache() {
@@ -169,10 +148,6 @@ export const AuthProvider = ({ children }) => {
       })
 
       vaultRefreshTTL(accountUser.$id)
-
-      // SW registration deferred - does not block render
-      deferRegisterAndSubscribe(accountUser.$id)
-
     } catch (err) {
       console.error("Auth restore failed", err)
       setAuthStatus(false)
@@ -212,8 +187,6 @@ export const AuthProvider = ({ children }) => {
       setUserDocId(userDoc.$id)
       setAuthStatus(true)
       writeSessionCache(user, userDoc.role)
-
-      deferRegisterAndSubscribe(accountUser.$id)
     } catch {
       // Session expired - clear cache and update UI
       clearSessionCache()
@@ -288,8 +261,6 @@ export const AuthProvider = ({ children }) => {
       avatarUrl: userDoc.avatarUrl || null,
       provider,
     })
-
-    deferRegisterAndSubscribe(accountUser.$id)
   }
 
   // ── Signup ────────────────────────────────────────────────────────────────
@@ -341,8 +312,6 @@ export const AuthProvider = ({ children }) => {
       avatarUrl: profile.avatarUrl || null,
       provider:  null,
     })
-
-    deferRegisterAndSubscribe(loggedInUser.$id)
 
     return loggedInUser
   }
