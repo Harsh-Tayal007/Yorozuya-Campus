@@ -62,7 +62,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
   let parsedConfig = {}
   try {
     parsedConfig = JSON.parse(configStr)
-  } catch (e) {}
+  } catch {}
 
   const interactionUrls = new Set([
     ...Object.values(parsedConfig).map(v => v.animation),
@@ -90,7 +90,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
             updated = true
           }
           controller.abort()
-        } catch (e) {
+        } catch {
           // ignore network errors
         }
       })

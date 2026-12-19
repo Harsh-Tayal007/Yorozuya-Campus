@@ -18,7 +18,6 @@ import {
 } from "@/hooks/attendance/useAttendanceSession"
 import { createPortal } from "react-dom"
 import { useAuth } from "@/context/AuthContext"
-import { ROLE_PERMISSIONS, PERMISSIONS } from "@/config/permissions"
 import { toast } from "sonner"
 
 // ── Shared input style ────────────────────────────────────────────────────────
@@ -128,12 +127,10 @@ function SubjectDropdown({ subjects, value, onChange }) {
             <button
               key={s}
               onMouseDown={e => {
-                console.log("[SubjectDropdown] option mousedown:", s)
                 e.preventDefault()
                 e.stopPropagation()
               }}
               onClick={() => {
-                console.log("[SubjectDropdown] option clicked:", s)
                 onChange(s)
                 setOpen(false)
               }}
@@ -554,7 +551,7 @@ function SessionPanel({ cls }) {
   const [subject, setSubject] = useState(cls.subjects?.[0] ?? "")
   const [showEndModal, setShowEndModal] = useState(false)
 
-  const { role, user } = useAuth()
+  const { user } = useAuth()
   const isAssignedTeacher = cls.teacherIds?.includes(user?.$id)
 
   const { data: session, isLoading: sessionLoading } = useActiveSession(cls.$id)

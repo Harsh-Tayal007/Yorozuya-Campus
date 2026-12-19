@@ -310,7 +310,7 @@ function ModalAcademicStep({ data, setData, onNext, onBack, accountType }) {
 }
 
 // ── Confirm Step ──────────────────────────────────────────
-function ConfirmStep({ data, universityName, programName, branchName, isTeacher, onBack, onSubmit, loading, error }) {
+function ConfirmStep({ data, universityName, programName, branchName, isTeacher, loading, error }) {
   const [privacyAccepted, setPrivacyAccepted] = useState(false)
   const [privacyError, setPrivacyError]       = useState(false)
 

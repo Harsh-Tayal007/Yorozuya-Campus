@@ -35,7 +35,7 @@ const adminNav = [
   { label: "Platform Settings", to: "/admin/ui-config", icon: Palette, permission: PERMISSIONS.MANAGE_UI_CONFIG },
 ]
 
-function AdminTopBar({ sidebarOpen, setSidebarOpen }) {
+function AdminTopBar({ setSidebarOpen }) {
   const navigate = useNavigate()
   const { currentUser, logout } = useAuth()
   const [dropdownOpen, setDropdownOpen] = useState(false)
@@ -195,7 +195,7 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-muted/40">
 
-      <AdminTopBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
+      <AdminTopBar setSidebarOpen={setSidebarOpen} />
 
       {/* Mobile overlay */}
       {sidebarOpen && isMobile && (

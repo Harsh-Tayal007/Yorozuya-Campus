@@ -13,7 +13,6 @@ import {
   markAttendanceSelf,
   markAttendanceManual,
   getRecordsBySession,
-  hasStudentMarked,
   addRecordManually,
   removeRecord,
   getRecordsByStudent,
@@ -44,7 +43,7 @@ export function useActiveSession(classId) {
       },
     );
     return unsub;
-  }, [classId]);
+  }, [classId, qc]);
 
   return useQuery({
     queryKey: ["session", "active", classId],
@@ -125,7 +124,7 @@ export function useSessionRecords(sessionId) {
       },
     );
     return unsub;
-  }, [sessionId]);
+  }, [sessionId, qc]);
 
   return useQuery({
     queryKey: ["records", sessionId],
@@ -147,6 +146,7 @@ export function useMarkAttendance(session) {
       toast.success("Attendance marked!");
       qc.invalidateQueries({ queryKey: ["records", session.$id] });
       qc.invalidateQueries({ queryKey: ["student-sessions"] });
+      qc.invalidateQueries({ queryKey: ["student-history-records", user.$id] });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -173,7 +173,7 @@ export function useManualMark(session, classId) {
   });
 }
 
-export function useStudentActiveSessions(enrolledClassIds) {
+export function useStudentActiveSessions(enrolledClassIds, studentId) {
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -185,18 +185,25 @@ export function useStudentActiveSessions(enrolledClassIds) {
           qc.invalidateQueries({
             queryKey: ["student-sessions", enrolledClassIds],
           });
+          // A close changes both the denominator and any marks added by the teacher.
+          // Skip live headcount updates, which can arrive once per student.
+          if (!response.payload.isActive || response.events.some(event => event.endsWith(".delete"))) {
+            qc.invalidateQueries({ queryKey: ["student-history-sessions", enrolledClassIds] });
+            qc.invalidateQueries({ queryKey: ["student-history-records", studentId] });
+          }
         }
       },
     );
     return unsub;
-  }, [JSON.stringify(enrolledClassIds)]);
+  }, [enrolledClassIds, studentId, qc]);
 
   return useQuery({
     queryKey: ["student-sessions", enrolledClassIds],
     queryFn: () => getActiveSessionsForStudent(enrolledClassIds),
     enabled: enrolledClassIds?.length > 0,
     staleTime: 0,
-    // refetchInterval removed
+    refetchOnMount: true,
+    refetchOnReconnect: true,
   });
 }
 
@@ -220,14 +227,15 @@ export function useMySessionToken(sessionId, studentId) {
       },
     );
     return unsub;
-  }, [sessionId, studentId]);
+  }, [sessionId, studentId, qc]);
 
   return useQuery({
     queryKey: ["my-token", sessionId, studentId],
     queryFn: () => getMyToken(sessionId, studentId),
     enabled: !!sessionId && !!studentId,
     staleTime: 0,
-    // refetchInterval removed
+    refetchOnMount: true,
+    refetchOnReconnect: true,
   });
 }
 
@@ -289,17 +297,19 @@ export function useRemoveRecord(classId) {
 
 export function useStudentHistory(studentId, enrollments) {
   // Fetch all records for this student
-  const { data: myRecords = [], isLoading: recordsLoading } = useQuery({
+  const recordsQuery = useQuery({
     queryKey: ["student-history-records", studentId],
     queryFn: () => getRecordsByStudent(studentId),
-    enabled: !!studentId,
-    staleTime: 1000 * 60,
+    enabled: !!studentId && enrollments.length > 0,
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnReconnect: true,
   });
 
   // Fetch all closed sessions for each enrolled class
   const classIds = enrollments.map((e) => e.classId);
 
-  const { data: allSessionsFlat = [], isLoading: sessionsLoading } = useQuery({
+  const sessionsQuery = useQuery({
     queryKey: ["student-history-sessions", classIds],
     queryFn: async () => {
       const results = await Promise.all(
@@ -308,8 +318,14 @@ export function useStudentHistory(studentId, enrollments) {
       return results.flat();
     },
     enabled: classIds.length > 0,
-    staleTime: 1000 * 60,
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnReconnect: true,
   });
+
+  const { data: myRecords = [] } = recordsQuery;
+  const { data: allSessionsFlat = [] } = sessionsQuery;
+  const failedQueries = [recordsQuery, sessionsQuery].filter(q => q.isError || q.isPaused);
 
   // Only closed, non-suspended sessions
   const closedSessions = allSessionsFlat.filter(
@@ -370,6 +386,8 @@ export function useStudentHistory(studentId, enrollments) {
   return {
     byClass,
     presentSessionIds,
-    isLoading: recordsLoading || sessionsLoading,
+    isLoading: recordsQuery.isFetching || sessionsQuery.isFetching,
+    isUnavailable: failedQueries.length > 0,
+    retry: () => failedQueries.forEach(q => q.refetch()),
   };
 }

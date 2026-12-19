@@ -135,9 +135,12 @@ export default function AdminPyqsPage() {
   // Syllabus for filter
   useEffect(() => {
     if (!isProgramSelected) { setFilterSyllabusList([]); return }
+    let cancelled = false
     databases.listDocuments(DATABASE_ID, SYLLABUS_COLLECTION_ID, [Query.equal("programId", filters.programId)])
-      .then(res => setFilterSyllabusList(res.documents)).catch(() => setFilterSyllabusList([]))
-  }, [filters.programId])
+      .then(res => { if (!cancelled) setFilterSyllabusList(res.documents) })
+      .catch(() => { if (!cancelled) setFilterSyllabusList([]) })
+    return () => { cancelled = true }
+  }, [isProgramSelected, filters.programId])
 
   // Subjects for filter
   useEffect(() => {
@@ -147,15 +150,22 @@ export default function AdminPyqsPage() {
     if (isSemesterSelected) rel = rel.filter(s => Number(s.semester) === Number(filters.semester))
     const ids = rel.map(s => s.$id)
     if (!ids.length) { setFilterSubjects([]); return }
-    getSubjectsBySyllabusIds(ids).then(setFilterSubjects).catch(() => setFilterSubjects([]))
-  }, [filters.programId, filters.branch, filters.semester, filterSyllabusList])
+    let cancelled = false
+    getSubjectsBySyllabusIds(ids)
+      .then(result => { if (!cancelled) setFilterSubjects(result) })
+      .catch(() => { if (!cancelled) setFilterSubjects([]) })
+    return () => { cancelled = true }
+  }, [isProgramSelected, isBranchSelected, isSemesterSelected, filters.branch, filters.semester, filterSyllabusList])
 
   // Units for filter
   useEffect(() => {
     if (!isSubjectSelected) { setFilterUnits([]); return }
+    let cancelled = false
     databases.listDocuments(DATABASE_ID, UNITS_COLLECTION_ID, [Query.equal("subjectId", filters.subjectId)])
-      .then(res => setFilterUnits(res.documents)).catch(() => setFilterUnits([]))
-  }, [filters.subjectId])
+      .then(res => { if (!cancelled) setFilterUnits(res.documents) })
+      .catch(() => { if (!cancelled) setFilterUnits([]) })
+    return () => { cancelled = true }
+  }, [isSubjectSelected, filters.subjectId])
 
   const clearAll = () => {
     setSearchTerm("")

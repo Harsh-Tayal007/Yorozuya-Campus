@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import {
@@ -235,7 +235,6 @@ function GlassCard({ children, className = "" }) {
 // ─────────────────────────────────────────────────────────────────────────────
 const PyqUpload = () => {
   const { currentUser } = useAuth()
-  const queryClient = useQueryClient()
 
   // Form state
   const [form, setForm] = useState({
@@ -435,7 +434,6 @@ const PyqUpload = () => {
     } finally { setIsUploading(false) }
   }
 
-  const selectedFileType = FILE_TYPES.find(t => t.value === form.fileType)
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">

@@ -29,7 +29,7 @@ export function SlotModal({ slot, day, periodId, subjects, periods, onSave, onCl
       set("room",    selectedSubject.room    || "")
       set("teacher", selectedSubject.teacher || "")
     }
-  }, [form.subjectId])
+  }, [isEdit, selectedSubject])
 
   const submit = () => {
     if (!form.subjectId) return

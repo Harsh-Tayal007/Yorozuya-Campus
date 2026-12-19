@@ -6,7 +6,7 @@
  * Reminder polling fires every 30s, injects into notification bell on fire.
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { databases, account } from "@/lib/appwrite";
 import { ID, Query } from "appwrite";
 import { useQueryClient } from "@tanstack/react-query";

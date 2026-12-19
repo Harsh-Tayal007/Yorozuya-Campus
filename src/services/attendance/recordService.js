@@ -2,7 +2,6 @@ import { databases, ID, Query } from "@/lib/appwrite"
 import {
   DATABASE_ID,
   ATTENDANCE_RECORDS_COLLECTION_ID,
-  SESSIONS_COLLECTION_ID,
 } from "@/config/appwrite"
 import { incrementPresentCount } from "./sessionService"
 import { getMyToken, markTokenUsed } from "./tokenService"

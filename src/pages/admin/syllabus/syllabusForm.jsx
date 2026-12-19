@@ -7,7 +7,6 @@ import {
 } from "lucide-react"
 
 import { getBranchesByProgram } from "@/services/university/branchService"
-import { ID } from "@/lib/appwrite"
 import {
   createSubject, getSubjectsBySyllabus, updateSubjectPdf,
 } from "@/services/syllabus/subjectService"
@@ -49,7 +48,6 @@ function TextArea({ placeholder, value, onChange, name, rows = 3 }) {
 
 // ── File pick zone ─────────────────────────────────────────────────────────────
 function FilePick({ value, onChange, placeholder = "Click to select PDF", accept = "application/pdf" }) {
-  const inputRef = useState(null)[1]
   const ref = { current: null }
 
   return (

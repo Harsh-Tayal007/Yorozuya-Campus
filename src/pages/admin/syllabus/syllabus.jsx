@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import {
   ClipboardList, ChevronDown, Check, X, Filter,
-  GitBranch, BookOpen, Layers, ExternalLink, Pencil, Trash2, Loader2,
+  GitBranch, BookOpen, Layers, ExternalLink, Pencil, Trash2,
 } from "lucide-react"
 import { useNavigate } from "react-router-dom"
 

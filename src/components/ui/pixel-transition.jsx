@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { gsap } from 'gsap';
 
 /**
@@ -9,7 +9,6 @@ import { gsap } from 'gsap';
  * @param {number} gridSize - Number of pixels per row/column (default 7).
  * @param {string} pixelColor - Color of the transition pixels (default 'currentColor').
  * @param {number} animationStepDuration - Duration of the pixelation phase in seconds (default 0.3).
- * @param {boolean} once - If true, the transition only happens once and stays active.
  * @param {string} aspectRatio - Padding-top value to maintain aspect ratio (default '100%').
  * @param {string} className - Additional CSS classes for the container.
  * @param {object} style - Inline styles for the container.
@@ -20,7 +19,6 @@ const PixelTransition = ({
   gridSize = 7,
   pixelColor = 'currentColor',
   animationStepDuration = 0.3,
-  once = false,
   aspectRatio = '100%',
   className = '',
   style = {},
@@ -41,7 +39,6 @@ const PixelTransition = ({
 
     pixelGridEl.innerHTML = '';
 
-    const totalGrid = gridSize * gridSize;
     const fragment = document.createDocumentFragment();
 
     for (let row = 0; row < gridSize; row++) {
@@ -61,9 +58,13 @@ const PixelTransition = ({
       }
     }
     pixelGridEl.appendChild(fragment);
+    return () => {
+      delayedCallRef.current?.kill();
+      gsap.killTweensOf(pixelGridEl.querySelectorAll('.pixelated-transition__pixel'));
+    };
   }, [gridSize, pixelColor]);
 
-  const animatePixels = (activate) => {
+  const animatePixels = useCallback((activate) => {
     setIsActive(activate);
 
     const pixelGridEl = pixelGridRef.current;
@@ -112,7 +113,7 @@ const PixelTransition = ({
         from: 'random'
       }
     });
-  };
+  }, [animationStepDuration]);
 
   // Autoplay logic
   useEffect(() => {
@@ -123,7 +124,7 @@ const PixelTransition = ({
     }, autoplayInterval);
 
     return () => clearInterval(interval);
-  }, [enableAutoplay, isActive, autoplayInterval]);
+  }, [enableAutoplay, isActive, autoplayInterval, animatePixels]);
 
   return (
     <div

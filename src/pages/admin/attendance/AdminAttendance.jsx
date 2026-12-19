@@ -1,5 +1,5 @@
 ﻿import { useQuery } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "framer-motion"
 import { Link } from "react-router-dom"
 import {
@@ -697,7 +697,7 @@ function useActiveSessions(classIds) {
             }
         )
         return unsub
-    }, [JSON.stringify(classIds)])
+    }, [classIds, qc])
 
     return useQuery({
         queryKey: ["active-sessions-count", classIds],
@@ -714,11 +714,13 @@ function useActiveSessions(classIds) {
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
+const EMPTY_CLASSES = []
+
 export default function AdminAttendance() {
     const [search, setSearch] = useState("")
     const [filterTeacher, setFilterTeacher] = useState("all")
 
-    const { data: allClasses = [], isLoading } = useQuery({
+    const { data: allClasses = EMPTY_CLASSES, isLoading } = useQuery({
         queryKey: ["classes-all"],
         queryFn: getAllClasses,
         staleTime: 1000 * 60 * 2,
@@ -743,7 +745,7 @@ export default function AdminAttendance() {
 
     const totalClasses = allClasses.length
     const totalStrength = allClasses.reduce((s, c) => s + (c.totalStrength ?? 0), 0)
-    const allClassIds = allClasses.map(c => c.$id)
+    const allClassIds = useMemo(() => allClasses.map(c => c.$id), [allClasses])
     const { data: activeCount = 0 } = useActiveSessions(allClassIds)
 
     return (

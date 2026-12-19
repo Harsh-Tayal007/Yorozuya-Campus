@@ -34,7 +34,7 @@ export default function useThreadVotes(replyIds = []) {
     })()
 
     return () => { cancelled = true }
-  }, [userId, replyIds.join(",")])
+  }, [userId, replyIds])
 
   const updateVote = (replyId, vote, voteDocId) => {
     setVotesMap(prev => ({ ...prev, [replyId]: { vote, voteDocId } }))

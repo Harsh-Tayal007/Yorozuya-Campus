@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion } from "framer-motion"
 import { useQuery } from "@tanstack/react-query"
 import {
-  Palette, AlertTriangle, LockKeyhole, Search, RotateCcw,
+  Palette, LockKeyhole, Search, RotateCcw,
   Sparkles, LayoutGrid, Orbit, Shapes, Globe, Target,
-  MonitorSmartphone, Laptop2, Check, X, Shield, Settings,
-  EyeOff, Sun, Moon, Cat, Zap, Play, Save
+  MonitorSmartphone, Laptop2, Check, Settings,
+  Sun, Moon, Cat, Zap, Play, Save
 } from "lucide-react"
 import { toast } from "sonner"
 import { useUIPrefs } from "@/context/UIPrefsContext"
@@ -394,7 +394,7 @@ function MascotInteractionConfig() {
         ? (adminDefaults?.interaction_config || "{}")
         : (targetAsset?.interaction_config || "{}")
       return JSON.parse(rawConfig)
-    } catch (e) {
+    } catch {
       return {}
     }
   }
@@ -541,7 +541,7 @@ function MascotInteractionConfig() {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        {ZONES.map(({ key, label, emoji, hint }) => {
+        {ZONES.map(({ key, label, emoji }) => {
           const currentData = draftConfig[key] || {}
           // Also fallback to legacy string attributes if JSON is missing during migration
           const animValue = currentData.animation || adminDefaults?.[`interaction_${key}`] || ""
@@ -652,7 +652,7 @@ function PerUserResetControl() {
       await resetUserPrefs(foundUser.$id)
       toast.success(`Reset UI preferences for @${foundUser.username}`)
       setFoundUser(prev => ({ ...prev, ui_prefs_locked: true }))
-    } catch (err) {
+    } catch {
       toast.error("Failed to reset user preferences")
     } finally {
       setSearching(false)
@@ -735,7 +735,7 @@ function UIComplaintsView() {
         limit: 50 
       })
       setReports(data)
-    } catch (err) {
+    } catch {
       toast.error("Failed to load complaints")
     } finally {
       setLoading(false)

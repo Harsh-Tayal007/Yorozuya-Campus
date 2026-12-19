@@ -1,5 +1,4 @@
 import { Navbar, UserSidebar } from "@/components"
-import { useAuth } from "@/context/AuthContext"
 import { useSidebar } from "@/context/SidebarContext"
 import { useTrackActivity } from "@/hooks/useTrackActivity"
 import { Outlet, useLocation } from "react-router-dom"
@@ -10,7 +9,6 @@ const TargetCursor = lazy(() => import("@/components/home/TargetCursor"))
 
 const UserLayout = () => {
   useTrackActivity()
-  const { user } = useAuth()
   const { handleEdgeHover } = useSidebar()
   const { pathname } = useLocation()
 

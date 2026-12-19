@@ -1,5 +1,6 @@
 // src/pages/pyqs/PyqUserView.jsx
 import { useParams, useNavigate } from "react-router-dom"
+import QueryError from "@/components/common/QueryError"
 import { useQuery } from "@tanstack/react-query"
 import { motion } from "framer-motion"
 import { FileText, ArrowUpRight, BookOpen } from "lucide-react"
@@ -21,14 +22,14 @@ const PyqUserView = ({ programId: propProgramId, branchName: propBranchName, isD
 
   const canFetch = !!programId && programId !== "undefined"
 
-  const { data: semesters = [], isLoading, error: semestersError, refetch } = useQuery({
+  const { data: semesters = [], isLoading, isPending, isLoadingError, isPaused, refetch } = useQuery({
     queryKey: ["pyq-semesters", programId],
     queryFn:  () => getSemestersWithPyqs(programId),
     enabled:  canFetch,
     staleTime: 1000 * 60 * 5,
   })
 
-  const { data: program, error: programError, refetch: refetchProgram } = useQuery({
+  const { data: program, isLoadingError: programError, refetch: refetchProgram } = useQuery({
     queryKey: ["program", programId],
     queryFn:  () => getProgramById(programId),
     enabled:  canFetch,
@@ -45,6 +46,7 @@ const PyqUserView = ({ programId: propProgramId, branchName: propBranchName, isD
       {!isDashboard && (
         <>
           <BackButton to={`/programs/${programId}/branches/${branchName}`} label={decodedBranch} />
+          {programError && <QueryError message="Could not load program details." onRetry={() => refetchProgram()} />}
           {program && <Breadcrumbs overrides={{ [programId]: program.name }} />}
         </>
       )}
@@ -61,7 +63,9 @@ const PyqUserView = ({ programId: propProgramId, branchName: propBranchName, isD
       </motion.div>
 
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.08 }}>
-        {isLoading ? (
+        {isLoadingError || (isPending && isPaused) ? (
+          <QueryError message="Could not load exam papers." offline={isPaused} onRetry={() => refetch()} />
+        ) : isLoading ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => <div key={i} className="rounded-2xl border border-border/40 bg-card/40 h-20 animate-pulse" />)}
           </div>

@@ -19,7 +19,6 @@ import {
   StickyNote,
   Monitor,
   User2,
-  ArrowLeft,
 } from "lucide-react"
 import { formatDistanceToNow } from "date-fns"
 import { AnimatePresence, motion } from "framer-motion"
@@ -432,28 +431,24 @@ export default function AdminContactMessages() {
   const [error, setError] = useState("")
   const [updating, setUpdating] = useState(false)
   const [adminNote, setAdminNote] = useState("")
-  // Mobile: show detail pane or list
-  const [mobileView, setMobileView] = useState("list") // "list" | "detail"
-
-  useEffect(() => { loadMessages() }, [])
 
   useEffect(() => {
     if (selectedMessage) setAdminNote(selectedMessage.admin_note || "")
   }, [selectedMessage])
 
-  async function loadMessages() {
-    setLoading(true)
-    setError("")
-    try {
-      const data = await fetchContactMessages()
+  useEffect(() => {
+    let cancelled = false
+    fetchContactMessages().then(data => {
+      if (cancelled) return
       setMessages(data)
-      if (!selectedMessage && data.length > 0) setSelectedMessage(data[0])
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
+      setSelectedMessage(data[0] ?? null)
+    }).catch(err => {
+      if (!cancelled) setError(err.message || "Could not load messages.")
+    }).finally(() => {
+      if (!cancelled) setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [])
 
   async function handleStatusChange(messageId, newStatus) {
     setUpdating(true)

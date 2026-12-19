@@ -6,12 +6,10 @@ export async function deleteCloudinaryImage(publicId) {
   if (!publicId) return;
 
   try {
-    const result = await functions.createExecution(
+    await functions.createExecution(
       CLOUDINARY_FN_ID,
       JSON.stringify({ publicId })
     );
-
-    console.log("Cloudinary image deleted:", publicId, result);
   } catch (err) {
     console.error("Cloudinary delete failed:", err);
   }

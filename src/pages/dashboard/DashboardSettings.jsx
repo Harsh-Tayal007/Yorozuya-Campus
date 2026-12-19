@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from "react"
+import React, { useState, useRef, useEffect, useCallback } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/context/AuthContext"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { useSearchParams } from "react-router-dom"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import {
@@ -12,7 +12,7 @@ import {
   Trash2, AtSign, RefreshCw,
   X, Sparkles, Orbit, Shapes, Globe, Target, LayoutGrid,
   Palette, Zap, MonitorSmartphone, Laptop2, LockKeyhole,
-  Wind, Info, Bot, Volume2, VolumeX, Keyboard, Mic, FileBox
+  Wind, Bot, Volume2, VolumeX, Keyboard, Mic, FileBox
 } from "lucide-react"
 import { useUIPrefs } from "@/context/UIPrefsContext"
 import ReportUIIssueButton from "@/components/ui/ReportUIIssueButton"
@@ -23,7 +23,6 @@ import { getBranchesByProgram } from "@/services/university/branchService"
 import { uploadAvatar } from "@/services/user/profileService"
 import { account, functions, databases, Query } from "@/lib/appwrite"
 import { DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID } from "@/config/appwrite"
-import { usePushNotifications } from "@/hooks/usePushNotifications"
 import { usePush } from "@/context/PushNotificationContext"
 import DeleteAccountModal from "@/components/modals/DeleteAccountModal"
 import { deleteAccountPermanently } from "@/services/user/deleteAccountService"
@@ -239,7 +238,7 @@ const OAuthBadge = ({ provider }) => {
 // =============================================================================
 // TAB: PROFILE
 // =============================================================================
-const ProfileTab = ({ user, updateProfile, queryClient, navigate }) => {
+const ProfileTab = ({ user, updateProfile, queryClient }) => {
   const isTeacher = user?.accountType === "teacher" || user?.role === "teacher"
   const fileInputRef = useRef(null)
   const [name, setName] = useState(user?.name || "")
@@ -346,8 +345,7 @@ const ProfileTab = ({ user, updateProfile, queryClient, navigate }) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const AccountTab = ({ user }) => {
-  const navigate = useNavigate()
-  const { logout, refreshUser } = useAuth()
+  const { refreshUser } = useAuth()
   const queryClient = useQueryClient()
 
   const [activeForm, setActiveForm] = useState(null)
@@ -863,12 +861,12 @@ const AcademicTab = ({ user, completeAcademicProfile, queryClient }) => {
   useEffect(() => {
     const prev = prevUniRef.current; prevUniRef.current = universityId
     if (prev !== universityId && universityId !== (user?.universityId || "")) { setProgramId(""); setBranchId("") }
-  }, [universityId])
+  }, [universityId, user?.universityId])
 
   useEffect(() => {
     const prev = prevProgramRef.current; prevProgramRef.current = programId
     if (prev !== programId && programId !== (user?.programId || "")) { setBranchId("") }
-  }, [programId])
+  }, [programId, user?.programId])
 
   const canSave = isTeacher
     ? academicDirty && !!universityId
@@ -1142,7 +1140,7 @@ const ScopeBadge = ({ label, color = "default" }) => {
 
 // A pref row that is aware of disabled/locked state from the context
 const CustomPrefRow = ({ icon: Icon, label, hint, scopeLabel, scopeColor, prefKey, disabled: forceDisabled, locked }) => {
-  const { userPrefs, setUserPref, resolved } = useUIPrefs()
+  const { setUserPref, resolved } = useUIPrefs()
 
   const isDisabled = forceDisabled || locked
   const currentVal = resolved[prefKey] ?? false
@@ -1204,28 +1202,6 @@ const CustomizationTab = () => {
       </div>
     )
   }
-
-  // Helper: build pref key from camelCase to snake_case for localStorage
-  const prefKey = (k) => {
-    const map = {
-      animatedBg: "animated_bg", dotField: "dot_field", confettiBg: "confetti_bg",
-      antigravityBg: "antigravity_bg", levitatingBg: "levitating_bg",
-      targetCursor: "target_cursor", pixelTestimonials: "pixel_testimonials",
-      glareHover: "glare_hover", animatedFaq: "animated_faq",
-    }
-    return map[k] ?? k
-  }
-
-  const rowProps = (camelKey, label, hint, icon, scope, scopeColor = "blue") => ({
-    label, hint, icon,
-    scopeLabel: scope,
-    scopeColor,
-    prefKey: camelKey,
-    disabled: disabled[camelKey],
-    locked: !disabled[camelKey] && isLocked,
-    // direct toggle handler using snake_case key
-    _key: prefKey(camelKey),
-  })
 
   return (
     <div className="space-y-1">
@@ -1528,7 +1504,7 @@ const MascotTab = () => {
       try {
         const res = await databases.listDocuments(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, [Query.limit(100)])
         return res.documents
-      } catch (err) {
+      } catch {
         return []
       }
     },
@@ -1540,9 +1516,16 @@ const MascotTab = () => {
   const [cachedAssets, setCachedAssets] = useState([])
   const [cacheLoading, setCacheLoading] = useState(true)
 
+  const loadCache = useCallback(() => {
+    return AssetCacheManager.getCachedAssets().then(assets => {
+      setCachedAssets(assets)
+      setCacheLoading(false)
+    })
+  }, [])
+
   useEffect(() => {
     loadCache()
-    
+
     // Sync local toggle UI with global UIController state (e.g. when Ctrl+M is pressed)
     const onSync = () => {
       const p = readMascotPrefs()
@@ -1561,25 +1544,20 @@ const MascotTab = () => {
       window.removeEventListener("mascot-state-sync", onSync)
       window.removeEventListener("mascot-permanent-disable", onPermanentDisable)
     }
-  }, [])
-
-  const loadCache = async () => {
-    setCacheLoading(true)
-    const assets = await AssetCacheManager.getCachedAssets()
-    setCachedAssets(assets)
-    setCacheLoading(false)
-  }
+  }, [loadCache, setUserPref])
 
   const handleDeleteAsset = async (url) => {
     await AssetCacheManager.deleteAsset(url)
-    loadCache()
+    setCacheLoading(true)
+    await loadCache()
     toast.success("Asset removed from local storage")
   }
 
   const handleClearCache = async () => {
     if (window.confirm("Clear all downloaded mascot assets from local storage? They will be downloaded again when needed.")) {
       await AssetCacheManager.clearAll()
-      loadCache()
+      setCacheLoading(true)
+      await loadCache()
       toast.success("Mascot cache cleared")
     }
   }
@@ -1913,7 +1891,6 @@ const SettingsTabButton = ({ tab, isActive, onClick }) => {
 // =============================================================================
 const DashboardSettings = () => {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { user, completeAcademicProfile, updateProfile } = useAuth()
   const activeTab = searchParams.get("tab") || "profile"
@@ -1938,7 +1915,7 @@ const DashboardSettings = () => {
       <AnimatePresence mode="wait">
         <motion.div key={activeTab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
-          {activeTab === "profile"       && <ProfileTab user={user} updateProfile={updateProfile} queryClient={queryClient} navigate={navigate} />}
+          {activeTab === "profile"       && <ProfileTab user={user} updateProfile={updateProfile} queryClient={queryClient} />}
           {activeTab === "account"        && <AccountTab user={user} />}
           {activeTab === "academic"       && <AcademicTab user={user} completeAcademicProfile={completeAcademicProfile} queryClient={queryClient} />}
           {activeTab === "preferences"    && <PreferencesTab />}

@@ -16,12 +16,8 @@ export const backfillUsernames = async () => {
     [Query.isNull("username")]
   )
 
-  console.log(`Found ${res.total} users without username`)
-
   for (const userDoc of res.documents) {
     const username = await generateAvailableUsername(userDoc.name)
-
-    console.log(`Assigning ${username} → ${userDoc.email}`)
 
     // 1️⃣ Update users collection
     await databases.updateDocument(
@@ -47,6 +43,4 @@ await account.updatePrefs({
       )
     }
   }
-
-  console.log("✅ Username backfill completed")
 }

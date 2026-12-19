@@ -53,7 +53,7 @@ export default function TimetableBuilder() {
   const [aiModal, setAiModal] = useState(false)
   const [showOnboard, setShowOnboard] = useState(() => !localStorage.getItem(LS_SEEN))
 
-  useEffect(() => { init() }, [])
+  useEffect(() => { init() }, [init])
 
   const dismissOnboard = () => {
     setShowOnboard(false)

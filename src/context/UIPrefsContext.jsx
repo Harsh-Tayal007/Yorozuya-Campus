@@ -86,18 +86,17 @@ export function UIPrefsProvider({ children }) {
   const prevUpdatedAt = useRef(null)
 
   // ── Fetch site_config ──────────────────────────────────────────────────────
-  const fetchConfig = useCallback(async ({ bust = false } = {}) => {
-    const doc = await getSiteConfig({ bustCache: bust })
-    setSiteConfig(doc)
-    setAdminLoading(false)
-    prevUpdatedAt.current = doc.$updatedAt
+  const fetchConfig = useCallback(({ bust = false } = {}) => {
+    return getSiteConfig({ bustCache: bust }).then(doc => {
+      setSiteConfig(doc)
+      setAdminLoading(false)
+      prevUpdatedAt.current = doc.$updatedAt
+    })
   }, [])
 
-  useEffect(() => { fetchConfig() }, [fetchConfig])
-
-  // Poll every 2 min to catch admin changes (lightweight — session-cached)
   useEffect(() => {
-    const id = setInterval(() => fetchConfig(), 2 * 60 * 1000)
+    fetchConfig()
+    const id = setInterval(fetchConfig, 2 * 60 * 1000)
     return () => clearInterval(id)
   }, [fetchConfig])
 
@@ -129,7 +128,6 @@ export function UIPrefsProvider({ children }) {
   })()
 
   // ── Resolve all prefs ──────────────────────────────────────────────────────
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const resolved = (() => {
     const ctx = { siteConfig, userLocked, globallyLocked, stalePrefs, isMinimalist }
     return {
@@ -181,7 +179,6 @@ export function UIPrefsProvider({ children }) {
 
   // ── User's raw localStorage prefs (for the Settings UI toggles) ──────────
   const userPrefs = (() => {
-    // eslint-disable-next-line no-unused-expressions
     tick // subscribe to tick so this re-runs on storage events
     const out = {}
     PREF_KEYS.forEach(key => {

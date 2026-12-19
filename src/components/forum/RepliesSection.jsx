@@ -1,10 +1,11 @@
 ﻿import CreateReplyBox from "./CreateReplyBox"
 import { useAuth } from "@/context/AuthContext"
 import BannedBanner from "@/components/forum/BannedBanner"
+import QueryError from "@/components/common/QueryError"
 import Reply from "./Reply"
 import { useRepliesContext } from "./RepliesProvider"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { Link, useNavigate, useParams } from "react-router-dom"
 import { Search, Flame, TrendingUp, Clock, Zap, ChevronDown, X } from "lucide-react"
 
 const AV = 28
@@ -151,7 +152,7 @@ export function RepliesSkeleton() {
 }
 
 export default function RepliesSection({ threadAuthor, focusReplyId }) {
-  const { replies, isLoading } = useRepliesContext()
+  const { replies, isLoading, isLoadingError, offline, refetch } = useRepliesContext()
   const navigate = useNavigate()
   const { threadId } = useParams()
 
@@ -194,15 +195,18 @@ export default function RepliesSection({ threadAuthor, focusReplyId }) {
 
   const totalCount = Object.keys(replies?.byId ?? {}).length
 
-  const focusChildren = focusReplyId ? replies.children?.[focusReplyId] ?? [] : []
+  const hasFocusReply = isFocusMode && replies.byId[focusReplyId]?.$id === focusReplyId
 
   useEffect(() => {
-    if (!focusReplyId) return
+    if (!hasFocusReply) return
     document.getElementById(`reply-${focusReplyId}`)
       ?.scrollIntoView({ behavior: "smooth", block: "center" })
-  }, [focusReplyId])
+  }, [focusReplyId, hasFocusReply])
 
   if (isLoading) return <RepliesSkeleton />
+  if (isLoadingError || offline) {
+    return <QueryError message="Could not load replies." offline={offline} onRetry={() => refetch()} />
+  }
 
   /* ─── FULL THREAD ─── */
   if (!isFocusMode) {
@@ -322,6 +326,16 @@ export default function RepliesSection({ threadAuthor, focusReplyId }) {
   }
 
   /* ─── FOCUSED THREAD ─── */
+  if (!hasFocusReply) {
+    return (
+      <div className="space-y-2 text-sm">
+        <p role="status" className="text-muted-foreground">This reply is unavailable.</p>
+        <Link to={`/forum/${threadId}`} className="underline">View full discussion</Link>
+      </div>
+    )
+  }
+
+  const focusChildren = replies.children[focusReplyId] ?? []
   const allItems = [
     { id: focusReplyId, type: "focus" },
     ...focusChildren.map(id => ({ id, type: "child" })),

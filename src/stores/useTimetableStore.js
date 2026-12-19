@@ -62,7 +62,7 @@ export const useTimetableStore = create((set, get) => ({
       if (active) {
         get().loadFromDoc(active)
       }
-    } catch (_) {}
+    } catch {}
     finally { set({ loading: false }) }
   },
 

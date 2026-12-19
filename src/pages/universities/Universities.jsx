@@ -1,6 +1,7 @@
 // src/pages/universities/Universities.jsx
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
+import QueryError from "@/components/common/QueryError"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
@@ -64,7 +65,7 @@ const Universities = () => {
   const [deleteTarget,      setDeleteTarget]      = useState(null)
   const isEditing = Boolean(editingUniversity)
 
-  const { data: universities = [], isLoading } = useQuery({
+  const { data: universities = [], isLoading, isPending, isLoadingError, isPaused, refetch } = useQuery({
     queryKey: ["universities"],
     queryFn: getUniversities,
     staleTime: 1000 * 60 * 5,
@@ -85,6 +86,7 @@ const Universities = () => {
   const deleteMutation = useMutation({
     mutationFn: ({ id, name }) => deleteUniversity(id, currentUser, name),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["universities"] }); setDeleteTarget(null); toast.success("University removed successfully") },
+    onError: () => toast.error("Could not remove the university. Please try again."),
   })
 
   const handleSubmit = (e) => {
@@ -118,7 +120,7 @@ const Universities = () => {
         </div>
         <div>
           <h1 className="text-xl font-bold tracking-tight">Universities</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">{universities.length} institution{universities.length !== 1 ? "s" : ""}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{isPending || isLoadingError ? "University directory" : `${universities.length} institution${universities.length !== 1 ? "s" : ""}`}</p>
         </div>
       </motion.div>
 
@@ -168,7 +170,9 @@ const Universities = () => {
         {/* Grid */}
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 }}
           className={canManage ? "lg:col-span-3" : "lg:col-span-5"}>
-          {isLoading ? (
+          {isLoadingError || (isPending && isPaused) ? (
+            <QueryError message="Could not load universities." offline={isPaused} onRetry={() => refetch()} />
+          ) : isLoading ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="rounded-2xl border border-border/40 bg-card/40 h-24 animate-pulse" />

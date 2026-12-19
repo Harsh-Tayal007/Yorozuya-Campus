@@ -7,9 +7,9 @@ import {
 import {
   Users, Eye, UserPlus, Sparkles, Mail, RefreshCw,
   TrendingUp, Loader2, Info, ChevronDown, ChevronUp,
-  DatabaseZap, CheckCircle2, AlertCircle, HardDrive, Server, Zap
+  DatabaseZap, CheckCircle2, AlertCircle, Zap
 } from "lucide-react"
-import { databases, functions } from "@/lib/appwrite"
+import { databases } from "@/lib/appwrite"
 import { Query } from "appwrite"
 import { getAppwriteUsage, getCloudflareUsage } from "@/services/shared/storageAdapter"
 import { getStorageConfig, setStorageConfig } from "@/services/shared/storageConfigService"

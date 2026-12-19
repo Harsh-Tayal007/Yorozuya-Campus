@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { motion, useInView, AnimatePresence } from 'framer-motion';
+import { motion, useInView } from 'framer-motion';
 
 const AnimatedItem = ({ children, delay = 0, index, onMouseEnter, onClick }) => {
   const ref = useRef(null);
@@ -113,7 +113,7 @@ const AnimatedList = ({
   // Initial scroll check
   useEffect(() => {
     if (listRef.current) {
-      const { scrollTop, scrollHeight, clientHeight } = listRef.current;
+      const { scrollHeight, clientHeight } = listRef.current;
       setBottomGradientOpacity(scrollHeight <= clientHeight ? 0 : 1);
     }
   }, [items]);

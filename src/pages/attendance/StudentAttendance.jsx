@@ -1,4 +1,4 @@
-﻿import { useState } from "react"
+﻿import { useMemo, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   ClipboardCheck, Hash, BookOpen, Clock,
@@ -11,7 +11,6 @@ import {
   useMySessionToken, useStudentHistory
 } from "@/hooks/attendance/useAttendanceSession"
 import { useAuth } from "@/context/AuthContext"
-import { useQueryClient } from "@tanstack/react-query"
 import { getAllClasses } from "@/services/attendance/classService"
 import { useQuery } from "@tanstack/react-query"
 
@@ -114,21 +113,32 @@ function JoinClassModal({ onClose }) {
   )
 }
 
+function LoadError({ resource, retry }) {
+  return (
+    <div role="alert" className="rounded-xl border border-border p-4 text-sm">
+      Could not load {resource}. Check your connection.{" "}
+      <button type="button" className="text-primary underline" onClick={() => retry()}>
+        Try again
+      </button>
+    </div>
+  )
+}
+
 // ── Token display + mark for a live session ───────────────────────────────────
 function ActiveSessionCard({ session, enrollment }) {
   const { user } = useAuth()
   const [inputToken, setInputToken] = useState("")
   const [markedDone, setMarkedDone] = useState(false)
 
-  const { data: myTokenDoc } = useMySessionToken(session.$id, user.$id)
+  const tokenQuery = useMySessionToken(session.mode === "manual" ? null : session.$id, user.$id)
+  const myTokenDoc = tokenQuery.data
   const markAttendance = useMarkAttendance(session)
 
-  const handle = async () => {
-    await markAttendance.mutateAsync({
+  const handle = () => {
+    markAttendance.mutate({
       token: inputToken,
       rollNumber: enrollment.rollNumber,
-    })
-    setMarkedDone(true)
+    }, { onSuccess: () => setMarkedDone(true) })
   }
 
   const tokenExpired = myTokenDoc?.used
@@ -182,6 +192,10 @@ function ActiveSessionCard({ session, enrollment }) {
             Manual attendance - your teacher will mark you.
           </p>
         </div>
+      ) : tokenQuery.isError || tokenQuery.isPaused ? (
+        <LoadError resource="your attendance token" retry={tokenQuery.refetch} />
+      ) : tokenQuery.isLoading ? (
+        <p role="status" className="text-sm text-muted-foreground">Loading your token…</p>
       ) : tokenExpired ? (
         <div className="flex items-center gap-2 px-4 py-3 rounded-xl
                         bg-emerald-500/10 border border-emerald-500/20">
@@ -469,15 +483,14 @@ function LeaveClassModal({ enrollment, className, onClose }) {
 // ── Main ──────────────────────────────────────────────────────────────────────
 export default function StudentAttendance() {
   const { user } = useAuth()
-  const qc = useQueryClient()
   const [showJoin, setShowJoin] = useState(false)
 
-  const { enrollments, isLoading: enrollLoading } = useStudentClasses()
+  const { enrollments, isLoading: enrollLoading, isUnavailable, refetch: refreshRoster } = useStudentClasses()
 
-  const enrolledClassIds = enrollments.map(e => e.classId)
+  const enrolledClassIds = useMemo(() => enrollments.map(e => e.classId), [enrollments])
 
-  const { data: activeSessions = [], isLoading: sessionsLoading } =
-    useStudentActiveSessions(enrolledClassIds)
+  const sessionsQuery = useStudentActiveSessions(enrolledClassIds, user.$id)
+  const { data: activeSessions = [] } = sessionsQuery
 
   // Fetch all classes to resolve class names
   const { data: allClasses = [] } = useQuery({
@@ -487,13 +500,11 @@ export default function StudentAttendance() {
   })
   const classNameMap = Object.fromEntries(allClasses.map(c => [c.$id, c.name]))
 
-  const isLoading = enrollLoading || sessionsLoading
+  const history = useStudentHistory(user.$id, enrollments)
+  const { byClass, presentSessionIds } = history
 
-  const { byClass, presentSessionIds, isLoading: historyLoading } =
-    useStudentHistory(user.$id, enrollments)
-
-  const refreshRoster = () => {
-    qc.invalidateQueries({ queryKey: ["enrollments", "student", user.$id] })
+  if (isUnavailable) {
+    return <LoadError resource="your classes" retry={refreshRoster} />
   }
 
   return (
@@ -516,7 +527,9 @@ export default function StudentAttendance() {
       </motion.div>
 
       {/* Active sessions */}
-      {isLoading ? (
+      {sessionsQuery.isError || sessionsQuery.isPaused ? (
+        <LoadError resource="active sessions" retry={sessionsQuery.refetch} />
+      ) : enrollLoading || sessionsQuery.isLoading ? (
         <div className="space-y-3">
           {[1, 2].map(i =>
             <div key={i} className="h-32 animate-pulse rounded-2xl bg-muted/30" />
@@ -553,7 +566,7 @@ export default function StudentAttendance() {
             My Classes ({enrollments.length})
           </p>
           <button
-            onClick={refreshRoster}
+            onClick={() => refreshRoster()}
             className="flex items-center gap-1 text-xs text-muted-foreground
                        hover:text-foreground transition-colors"
           >
@@ -561,7 +574,9 @@ export default function StudentAttendance() {
           </button>
         </div>
 
-        {enrollments.length === 0 ? (
+        {enrollLoading ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading classes…</p>
+        ) : enrollments.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 rounded-2xl
                           border border-dashed border-border/50">
             <BookOpen size={22} className="text-muted-foreground/30 mb-2" />
@@ -596,7 +611,9 @@ export default function StudentAttendance() {
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
             Attendance History
           </p>
-          {historyLoading ? (
+          {history.isUnavailable ? (
+            <LoadError resource="your attendance history" retry={history.retry} />
+          ) : history.isLoading ? (
             <div className="space-y-2">
               {[1, 2].map(i =>
                 <div key={i} className="h-14 animate-pulse rounded-xl bg-muted/30" />

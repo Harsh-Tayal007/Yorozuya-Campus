@@ -86,7 +86,7 @@ function buildExportHTML(semesters, cgpa, percentage) {
       : v >= 8.5 ? "#10b981" : v >= 7 ? "#3b82f6"
         : v >= 5 ? "#f59e0b" : "#ef4444";
 
-  const semRows = semesters.map((sem, i) => {
+  const semRows = semesters.map((sem) => {
     const sgpa = computeSGPA(sem.subjects);
     const subRows = sem.subjects.map(s => `
       <tr>
@@ -707,7 +707,7 @@ export default function CGPACalculator() {
         setRecords(res.documents
           .filter(d => d.userId === user.$id)
           .sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt)));
-      } catch (_) { }
+      } catch { }
       finally { setLoadingRec(false); }
     })();
   }, []);

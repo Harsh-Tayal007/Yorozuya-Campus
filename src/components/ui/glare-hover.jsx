@@ -33,40 +33,21 @@ const GlareHover = ({
 
   const overlayRef = useRef(null);
 
-  const animateIn = () => {
-    if (!enabled) return;
+  useEffect(() => {
     const el = overlayRef.current;
-    if (!el) return;
+    if (!enabled || !el) return;
 
-    el.style.transition = 'none';
+    const transition = `${transitionDuration}ms ease`;
+    el.style.transition = active || playOnce ? 'none' : transition;
     el.style.backgroundPosition = '-100% -100%, 0 0';
-    
-    requestAnimationFrame(() => {
-      if (!el) return;
-      el.style.transition = `${transitionDuration}ms ease`;
+    if (!active) return;
+
+    const frame = requestAnimationFrame(() => {
+      el.style.transition = transition;
       el.style.backgroundPosition = '100% 100%, 0 0';
     });
-  };
-
-  const animateOut = () => {
-    if (!enabled) return;
-    const el = overlayRef.current;
-    if (!el) return;
-
-    if (playOnce) {
-      el.style.transition = 'none';
-      el.style.backgroundPosition = '-100% -100%, 0 0';
-    } else {
-      el.style.transition = `${transitionDuration}ms ease`;
-      el.style.backgroundPosition = '-100% -100%, 0 0';
-    }
-  };
-
-  // Watch the active prop to trigger animations
-  useEffect(() => {
-    if (active) animateIn();
-    else animateOut();
-  }, [active]);
+    return () => cancelAnimationFrame(frame);
+  }, [active, enabled, playOnce, transitionDuration]);
 
   const overlayStyle = {
     position: 'absolute',

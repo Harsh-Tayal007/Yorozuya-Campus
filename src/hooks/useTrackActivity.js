@@ -22,11 +22,11 @@ export function useTrackActivity() {
           userId: user?.$id || null,
           isNewSignup: false,
         })
-      } catch (_) {
+      } catch {
         // Silently ignore — never block the UI for analytics
       }
     }
     track()
   // Empty deps: run once on mount. StatsBatcher deduplicates within the session.
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 }

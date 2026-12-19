@@ -4,6 +4,7 @@ import { useUniversities, usePrograms, useBranches } from "@/hooks/useAcademicDr
 import ThreadCard from "@/components/forum/ThreadCard"
 import { CreateThreadModal, ForumTabs } from "@/components/forum"
 import PageWrapper from "@/components/common/layout/PageWrapper"
+import QueryError from "@/components/common/QueryError"
 
 import { filterThreads } from "@/utils/forumFilters"
 import { ChevronDown, Plus, Search, SlidersHorizontal, X } from "lucide-react"
@@ -88,11 +89,12 @@ const Forum = () => {
     return "all"
   }, [selectedUniversity, selectedCourse, selectedBranch])
 
-  const { data: threads = [], isLoading } = useQuery({
+  const { data: threads = [], isLoading, isLoadingError, isPaused, isPending, refetch } = useQuery({
     queryKey: ["threads"],
     queryFn: fetchThreads,
     staleTime: 1000 * 60 * 5,
   })
+  const unavailable = isLoadingError || (isPending && isPaused)
 
   const filteredThreads = useMemo(() => filterThreads({
     threads, tab: derivedTab,
@@ -402,11 +404,15 @@ const Forum = () => {
 
       {/* ── Thread list ── */}
       <div className="space-y-2.5 pb-24 sm:pb-6">
-        <p className="text-xs text-muted-foreground px-1">
-          {isLoading ? "Loading…" : `${sortedThreads.length} discussion${sortedThreads.length !== 1 ? "s" : ""}`}
-        </p>
+        {!unavailable && (
+          <p className="text-xs text-muted-foreground px-1">
+            {isLoading ? "Loading…" : `${sortedThreads.length} discussion${sortedThreads.length !== 1 ? "s" : ""}`}
+          </p>
+        )}
 
-        {isLoading ? (
+        {unavailable ? (
+          <QueryError message="Could not load discussions." offline={isPaused} onRetry={() => refetch()} />
+        ) : isLoading ? (
           <div className="space-y-2.5">
             {[...Array(4)].map((_, i) => (
               <div key={i} className="rounded-2xl border border-border bg-card px-5 py-4 animate-pulse">

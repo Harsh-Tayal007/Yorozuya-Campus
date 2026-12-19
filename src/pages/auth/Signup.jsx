@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion } from "framer-motion"
 import { Card, CardContent } from "@/components/ui/card"
-import { Check, Link as LinkIcon, GraduationCap, BookOpen } from "lucide-react"
+import { Check, GraduationCap, BookOpen } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
 import { account } from "@/lib/appwrite"
 
@@ -10,7 +10,6 @@ import AcademicStep from "./AcademicStep"
 
 import { useAuth } from "@/context/AuthContext"
 import { useNavigate } from "react-router-dom"
-import { Button } from "@/components/ui/button"
 import Stepper, { Step } from "@/components/ui/Stepper"
 
 import { getUniversities } from "@/services/university/universityService"
@@ -64,27 +63,36 @@ const Signup = () => {
 
   useEffect(() => {
     if (!signupData.universityId) return
+    let cancelled = false
     getUniversities().then(list => {
+      if (cancelled) return
       const u = list.find(u => u.$id === signupData.universityId)
       if (u) setUniversityName(u.name)
     }).catch(() => {})
+    return () => { cancelled = true }
   }, [signupData.universityId])
 
   useEffect(() => {
     if (!signupData.programId || !signupData.universityId) return
+    let cancelled = false
     getProgramsByUniversity(signupData.universityId).then(list => {
+      if (cancelled) return
       const p = list.find(p => p.$id === signupData.programId)
       if (p) setProgramName(p.name)
     }).catch(() => {})
-  }, [signupData.programId])
+    return () => { cancelled = true }
+  }, [signupData.programId, signupData.universityId])
 
   useEffect(() => {
     if (!signupData.branchId || !signupData.programId) return
+    let cancelled = false
     getBranchesByProgram(signupData.programId).then(list => {
+      if (cancelled) return
       const b = list.find(b => b.$id === signupData.branchId)
       if (b) setBranchName(b.name)
     }).catch(() => {})
-  }, [signupData.branchId])
+    return () => { cancelled = true }
+  }, [signupData.branchId, signupData.programId])
 
   const { completeSignup } = useAuth()
   const navigate = useNavigate()

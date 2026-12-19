@@ -151,7 +151,6 @@ export default async ({ req, res, log, error }) => {
       log("Token created")
 
       const recoveryUrl = `${appUrl}/reset-password?userId=${user.$id}&secret=${token.secret}`
-      const firstName = (user.name || "").split(" ")[0] || "there"
 
       if (emailWorkerUrl) {
         const workerResult = await postWorkerJson(`${emailWorkerUrl}/send/reset`, {

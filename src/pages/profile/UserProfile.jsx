@@ -2,8 +2,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, useEffect } from "react"
 import {
-  Loader2, CalendarDays, BookOpen, GraduationCap, GitBranch,
-  Bookmark, UserPlus, UserCheck, Loader, X, ArrowLeft, Link2
+  CalendarDays, BookOpen, GraduationCap, GitBranch,
+  Bookmark, UserPlus, UserCheck, Loader, X, Link2
 } from "lucide-react"
 import { copyShareLink } from "@/utils/share"
 import PageWrapper from "@/components/common/layout/PageWrapper"

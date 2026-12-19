@@ -13,7 +13,7 @@ import {
   ChevronDown, ChevronRight, Plus, Pencil, Trash2,
   Loader2, X, GitBranch, AlertTriangle,
 } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 
 const DATABASE_ID  = import.meta.env.VITE_APPWRITE_DATABASE_ID
 const PROGRAMS_COL = import.meta.env.VITE_APPWRITE_PROGRAMS_COLLECTION_ID

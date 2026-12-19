@@ -69,7 +69,7 @@ export default function UserSidebar() {
   // Close sidebar on mobile navigation
   useEffect(() => {
     if (isMobile) setIsOpen(false)
-  }, [location.pathname, isMobile])
+  }, [location.pathname, isMobile, setIsOpen])
 
   // Auto-open the active section
   useEffect(() => {

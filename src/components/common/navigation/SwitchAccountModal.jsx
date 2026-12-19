@@ -1,7 +1,6 @@
 ﻿import { useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { X, Plus, Check, Trash2 } from "lucide-react"
-import { useNavigate } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { getSavedAccounts, removeSavedAccount, vaultGet, vaultRemove } from "@/lib/savedAccounts"
 import { account } from "@/lib/appwrite"
@@ -78,7 +77,6 @@ const SwitchingOverlay = ({ target }) => (
 
 const SwitchAccountModal = ({ open, onClose }) => {
     const { currentUser, logout, login } = useAuth()
-    const navigate = useNavigate()
     const [accounts, setAccounts] = useState(() => getSavedAccounts())
     const [switching, setSwitching] = useState(null)
     const [switchingTarget, setSwitchingTarget] = useState(null)

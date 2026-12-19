@@ -364,7 +364,7 @@ export class InteractionController {
           audio = parsed.hide.audio
           text = parsed.hide.text || text
         }
-      } catch (e) {}
+      } catch {}
     }
 
     let audioFinished = false

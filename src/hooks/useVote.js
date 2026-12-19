@@ -1,5 +1,5 @@
 ﻿import { useState, useCallback, useEffect } from "react";
-import { databases, ID, Query } from "@/lib/appwrite";
+import { databases, ID } from "@/lib/appwrite";
 import { useAuth } from "@/context/AuthContext";
 import {
   computeKarmaDelta,

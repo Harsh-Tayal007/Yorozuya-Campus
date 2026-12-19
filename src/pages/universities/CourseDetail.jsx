@@ -9,7 +9,6 @@ import {
   EmptyDescription,
 } from "@/components/ui/empty"
 
-
 const CourseDetail = () => {
   const { universityId, courseId } = useParams()
 
@@ -62,7 +61,6 @@ const CourseDetail = () => {
               <BranchCard
                 key={branch.id}
                 branch={branch}
-                onClick={() => console.log(branch.id)}
               />
             ))}
           </div>

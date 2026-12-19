@@ -188,13 +188,16 @@ export default function Stepper({
   const isCompleted = currentStep > totalSteps;
   const isLastStep = currentStep === totalSteps;
 
-  // Sync with prop if it changes
+  // Only external step changes should override internal navigation.
+  const previousInitialStep = useRef(initialStep);
   useLayoutEffect(() => {
+    if (previousInitialStep.current === initialStep) return;
+    previousInitialStep.current = initialStep;
     if (initialStep !== currentStep) {
       setDirection(initialStep > currentStep ? 1 : -1);
       setCurrentStep(initialStep);
     }
-  }, [initialStep]);
+  }, [initialStep, currentStep]);
 
   const updateStep = (newStep) => {
     setCurrentStep(newStep);
