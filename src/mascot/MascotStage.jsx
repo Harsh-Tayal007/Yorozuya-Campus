@@ -116,6 +116,8 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
 
   const size = metrics.width + "px"
   const flip = state.position && state.position.x + metrics.width / 2 < screen.width / 2
+  const stageTop = state.position?.y ?? 0
+  const bubbleTop = Math.max(10, Math.min(screen.height - 88, stageTop + metrics.height * 0.15))
   return (
     <aside
       className={["mascot-shell", state.isHovered && "is-hovered", state.isDragging && "is-dragging"].filter(Boolean).join(" ")}
@@ -132,6 +134,8 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
           <div className="mascot-stage-overlay" style={{
             left: Math.max(0, -(state.position?.x ?? 0)),
             right: Math.max(0, (state.position?.x ?? 0) + metrics.width - screen.width),
+            top: Math.max(0, -stageTop),
+            bottom: Math.max(0, stageTop + metrics.height - screen.height),
           }}>
             <div className={error ? "mascot-status-card is-error" : "mascot-status-card"}>
               {error ? (
@@ -152,11 +156,12 @@ export default function MascotStage({ model, state, interactionRef, adminDefault
         )}
       </div>
       <div className={["mascot-bubble", state.bubble.visible && !state.contextMenuOpen && "is-visible", flip && "bubble-flip-right"].filter(Boolean).join(" ")}
-        aria-hidden={!state.bubble.visible}>
+        style={{ top: bubbleTop - stageTop, maxHeight: screen.height - bubbleTop - 8 }}
+        aria-hidden={!state.bubble.visible || state.contextMenuOpen}>
         {state.bubble.message}
       </div>
       {ready && state.contextMenuOpen && (
-        <MascotContextMenu uiState={{ ...state, character: model }} uiController={mascotUI}
+        <MascotContextMenu uiState={{ ...state, character: model }} uiController={mascotUI} metrics={metrics}
           adminDefaults={adminDefaults} assets={assets} forceDefaults={forceDefaults} />
       )}
     </aside>

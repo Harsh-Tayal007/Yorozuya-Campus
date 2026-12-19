@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from "react"
 import { motion as Motion, AnimatePresence } from "framer-motion"
-import { X, Volume2, VolumeX, Maximize, FileBox, User, Download, Check, Settings } from "lucide-react"
+import { X, Volume2, VolumeX, Maximize, FileBox, User, Download, Check, Settings, LocateFixed } from "lucide-react"
 import { toast } from "sonner"
 import AssetCacheManager from "./AssetCacheManager"
 import { interactionAssets } from "./mascotConfig"
 import { MENU_WIDTH, MENU_MAX_HEIGHT } from "./UIController"
 
-export default function MascotContextMenu({ uiState, uiController, adminDefaults, assets, forceDefaults }) {
+export default function MascotContextMenu({ uiState, uiController, metrics, adminDefaults, assets, forceDefaults }) {
   const [activeTab, setActiveTab] = useState("main")
   const menuRef = useRef(null)
   const [cachedAssets, setCachedAssets] = useState(new Map())
@@ -260,6 +260,12 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
                 </div>
 
                 <div className="h-px bg-border/40 my-0.5" />
+
+                <button type="button" onClick={() => uiController.resetPosition(metrics)}
+                  className="flex items-center gap-2 p-2.5 rounded-lg hover:bg-muted/30 text-sm font-medium">
+                  <LocateFixed size={14} className="text-muted-foreground" />
+                  Reset position
+                </button>
 
                 <button onClick={() => uiController.setMinimized(true)}
                   className="p-2.5 rounded-lg hover:bg-muted/30 text-sm text-left font-medium">
