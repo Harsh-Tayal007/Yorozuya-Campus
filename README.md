@@ -42,9 +42,18 @@ Open [http://localhost:5173](http://localhost:5173) or the URL Vite prints if th
 | `npm run build` | Emit the production SPA, manifest and generated service worker in `dist/`. |
 | `npm run preview` | Serve the built frontend locally, normally on port 4173. Vercel edge routing runs separately. |
 | `npm run lint` | Run ESLint across the repository. Existing errors cause a nonzero exit. |
+| `node --test src/lib/pwaInstall.test.js src/lib/pwaWorker.test.js` | Exercise the mobile install flow and notification handlers with simulated browser events. |
 | `node --test src/lib/queryPersistence.test.js` | Check that reloading during a fetch restores completed results and excludes failed queries and forum data. |
 | `node --test workers/university-notices/index.test.js` | Run the notices fixtures. The captured-page case skips unless its environment variable is supplied. |
 | `npm audit` | Check one package lockfile. Repeat inside each Function directory. |
+
+## Installing Unizuya
+
+On a phone, open the home page over HTTPS and dismiss the cookie notice. After three seconds, **Install Unizuya** offers a browser install dialog when available or shows **Add to Home Screen** instructions. On iPhone and iPad, open the page in Safari and use **Share** → **Add to Home Screen**. Turn on **Open as Web App** if offered and tap **Add**.
+
+**Not now** pauses automatic reminders for three days on that browser. Open the sidebar and select **Install Unizuya** to try again sooner. The reminder stays hidden in standalone mode. Enabling push notifications is a separate choice in dashboard Settings. Signing out unsubscribes that device.
+
+To test offline startup, run `npm run build` and `npm run preview`. Load the home page at localhost, wait for the worker to activate, then stop the preview and reload. The cached home page should open. Fresh campus data and pages that have never been opened can still require a connection. Test remote push delivery on HTTPS with the configured push service. Localhost only displays local notifications.
 
 ## Features and architecture
 
@@ -63,7 +72,7 @@ Open [http://localhost:5173](http://localhost:5173) or the URL Vite prints if th
 | [src/pages](src/pages), [components](src/components), [layouts](src/layouts), [routes](src/routes) | Screens, shared UI, navigation and guards. |
 | [src/services](src/services), [lib](src/lib), [config](src/config) | Appwrite SDK operations, storage adapter, Cloudinary, Worker clients, IDs and permission map. |
 | [src/context](src/context), [hooks](src/hooks), [stores](src/stores), [utils](src/utils) | Session, preferences, queries, realtime subscriptions, task state, Zustand timetable store and export helpers. |
-| [src/mascot](src/mascot), [public](public) | VRM engine, characters, animations, PWA icons, robots instructions and the separate push script. |
+| [src/mascot](src/mascot), [public](public) | VRM engine, characters, animations, PWA icons, robots instructions and the push handlers imported by the PWA worker. |
 | [api/sitemap.js](api/sitemap.js), [vercel.json](vercel.json) | Edge-generated sitemap, history fallback and noindex headers. |
 | [workers/university-notices](workers/university-notices), [workers/unizuya-storage](workers/unizuya-storage) | Notice retrieval with Appwrite cache, and an R2 proxy with a KV storage selector. |
 | [send-recovery-email](src/pages/auth/send-recovery-email), [delete-cloudinary-image](src/components/forum/delete-cloudinary-image) | Separate Node.js packages deployed as Appwrite Functions. |
@@ -271,7 +280,7 @@ Inspect these files for hardcoded destinations, identifiers or project-specific 
 | Empty academic lists | Verify IDs and parent links, published data, indexes and read permissions. Check failed requests before concluding a collection is empty. |
 | Notices missing or old | Check noticesUrl, the configured university document ID, Worker logs, cache permissions and lastFetched. |
 | Wrong file provider or missing files | Check recorded storageProvider and bucketId, the Worker base URL and active_storage. Browser configuration is cached for 60 seconds. |
-| Offline pages or push stop working after login | Inspect the root service worker registration. The generated Worker and push script both request root scope. Test in a fresh profile and check subscription ownership. |
+| Offline pages or push stop working after login | Check that the root registration uses `/sw.js` in production and imports `/push-sw.js`. Check notification permissions and subscription ownership in Settings. |
 | Build warns about 500 kB chunks | Inspect the entry and desktop mascot chunks. The mascot is deferred. Chunk size warnings do not fail the build. |
 | Lint fails or one notices case skips | Lint has existing diagnostics. Supply the optional HTML fixture to enable the captured-page test. |
 
