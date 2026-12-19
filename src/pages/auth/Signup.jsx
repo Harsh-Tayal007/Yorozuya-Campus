@@ -107,10 +107,6 @@ const Signup = () => {
       setLoading(true); setError(null)
       await completeSignup(signupData)
       setSignupSuccess(true)
-      navigator.sendBeacon(
-        "https://unizuya-stats.harshtayal710.workers.dev/track/activity",
-        JSON.stringify({ userId: null, isNewSignup: true })
-      )
       setTimeout(() => navigate("/dashboard"), 1200)
     } catch (err) {
       setError(err.message || "Signup failed. Please try again.")

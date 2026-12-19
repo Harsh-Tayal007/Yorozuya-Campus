@@ -6,6 +6,7 @@ import PublicLayout from "@/layouts/PublicLayout"
 import UserLayout from "@/layouts/UserLayout"
 import AdminLayout from "@/layouts/AdminLayout"
 import DashboardLayout from "@/layouts/DashboardLayout"
+import { useTrackActivity } from "@/hooks/useTrackActivity"
 
 /* ─── Auth guards (always needed, not lazy) ─── */
 import PublicRoute from "./PublicRoute"
@@ -132,10 +133,16 @@ const PageSpinner = () => (
    ROUTE TREE
    ══════════════════════════════════════════════ */
 
+function ActivityTracker() {
+  useTrackActivity()
+  return null
+}
+
 const AppRoutes = () => (
   <>
     <PageTitleManager />
     <Suspense fallback={<PageSpinner />}>
+      <ActivityTracker />
       <Routes>
 
         {/* ─── 🌍 Public routes ─── */}

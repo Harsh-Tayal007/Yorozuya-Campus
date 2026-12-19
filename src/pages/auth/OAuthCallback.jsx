@@ -5,6 +5,7 @@ import { ID, Query } from "appwrite"
 import { USERS_COLLECTION_ID } from "@/config/appwrite"
 import { generateAvailableUsername } from "@/services/admin/authService"
 import { upsertSavedAccount } from "@/lib/savedAccounts"
+import { statsBatcher } from "@/services/shared/statsBatcher"
 
 const DATABASE_ID = import.meta.env.VITE_APPWRITE_DATABASE_ID
 const USERS_TABLE_ID = USERS_COLLECTION_ID
@@ -74,6 +75,7 @@ const OAuthCallback = () => {
           bio: null,
           yearOfStudy: null,
         })
+        statsBatcher.push({ type: "signup" })
         saveAndRedirect({ name: accountUser.name, username, avatarUrl: null })
 
       } catch (err) {

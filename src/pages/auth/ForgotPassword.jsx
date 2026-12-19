@@ -42,13 +42,6 @@ const ForgotPassword = () => {
       if (result.error) throw new Error(result.error)
 
       setSent(true)
-
-      // ── For admin dashboard stats ──────────────────────────────────────────────────
-      navigator.sendBeacon(
-        "https://unizuya-stats.harshtayal710.workers.dev/track/resend",
-        JSON.stringify({ type: "password-reset" })
-      )
-      // ─────────────────────────────────────────────────────────────
     } catch (err) {
       setError(err?.message ?? "Something went wrong. Please try again.")
     } finally {

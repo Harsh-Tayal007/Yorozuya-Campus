@@ -1,5 +1,7 @@
+/* global process */
 import { Client, Users, Query } from "node-appwrite"
 import { Resend } from "resend"
+import { recordAcceptedEmail } from "./stats.js"
 
 const WORKER_TIMEOUT_MS = 10_000
 
@@ -76,6 +78,7 @@ export default async ({ req, res, log, error }) => {
 
         if (workerResult.ok) {
           log("Verification email sent via CF worker")
+          await recordAcceptedEmail()
           return res.json({ ok: true })
         }
 
@@ -116,6 +119,7 @@ export default async ({ req, res, log, error }) => {
       }
 
       log("Verification email sent via Resend directly")
+      await recordAcceptedEmail()
       return res.json({ ok: true })
     }
 
@@ -161,6 +165,7 @@ export default async ({ req, res, log, error }) => {
 
         if (workerResult.ok) {
           log("Reset email sent via CF worker")
+          await recordAcceptedEmail()
           return res.json({ success: true })
         }
 
@@ -200,6 +205,7 @@ export default async ({ req, res, log, error }) => {
       }
 
       log("Email sent: " + data?.id)
+      await recordAcceptedEmail()
       return res.json({ success: true })
     }
 
