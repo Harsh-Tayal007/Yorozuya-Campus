@@ -1,16 +1,17 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
-import { VRMAnimationLoaderPlugin } from "@pixiv/three-vrm-animation";
-import AnimationController from "./AnimationController";
-import AssetCacheManager from "./AssetCacheManager";
+import { VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy } from "@pixiv/three-vrm-animation";
+import AnimationController from "./AnimationController.js";
+import AssetCacheManager from "./AssetCacheManager.js";
 
 export class MascotEngine {
   constructor(options) {
     this.canvas = options.canvas;
     this.modelUrl = options.modelUrl;
     this.isMobile = options.isMobile ?? false;
-    this.sequenceUrls = options.sequenceUrls || [];
+    this.sequenceRequest = 0;
+    this.reactionRequest = 0;
 
     this.renderer = null;
     this.scene = null;
@@ -81,11 +82,11 @@ export class MascotEngine {
     this.setupRenderer();
     this.setupScene();
     await this.loadModel(this.modelUrl);
+    if (this.disposed) return;
 
     const width = this.canvas.clientWidth || 640;
     const height = this.canvas.clientHeight || 640;
     this.resize(width, height);
-    this.setPaused(false);
   }
 
   async loadModel(url) {
@@ -99,53 +100,32 @@ export class MascotEngine {
     );
     this.loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
-    // Get local blob URL via cache manager if it's a remote URL
-    let localUrl = url;
-    if (url && url.startsWith("http")) {
-      // We pass generic name since the manager can extract info from URL
-      localUrl = await AssetCacheManager.getOrDownload(url, "Character", "character");
-    }
-
-    const gltf = await new Promise((resolve, reject) => {
-      this.loader.load(localUrl, resolve, undefined, reject);
-    });
+    const gltf = await AssetCacheManager.load(url, "character", this.loader);
 
     if (this.disposed) {
       VRMUtils.deepDispose(gltf.scene);
       return;
     }
 
-    // FIX 1: null-check BEFORE touching vrm at all
     const vrm = gltf.userData.vrm;
     if (!vrm) {
+      VRMUtils.deepDispose(gltf.scene);
+      await AssetCacheManager.deleteAsset(url);
       throw new Error(
         "The file loaded successfully, but no VRM data was found.",
       );
     }
 
-    // ── Remove and dispose the previous model before mounting the new one ──
-    // Without this, the old scene stays in Three.js and both models render
-    // simultaneously until a full page reload.
-    if (this.vrm) {
-      this.animationController.dispose();
-      this.scene.remove(this.vrm.scene);
-      VRMUtils.deepDispose(this.vrm.scene);
-      this.interactiveObjects = [];
-      this.vrm = null;
-    }
-
+    this.vrm = vrm;
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons(gltf.scene);
 
-    // FIX 2: rotateVRM0 called exactly once, only for VRM 0.x
     // metaVersion "0" = VRM0, undefined/absent on VRM1 models
     const isVRM0 = vrm.meta?.metaVersion === "0";
     if (isVRM0) {
       VRMUtils.rotateVRM0(vrm);
     }
 
-    // FIX 3: add to scene BEFORE traversing skinned meshes so materials
-    // are in a valid compiled state when AnimationController.attach() runs
     this.scene.add(vrm.scene);
 
     vrm.scene.traverse((object) => {
@@ -161,61 +141,52 @@ export class MascotEngine {
 
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget;
+      const proxy = new VRMLookAtQuaternionProxy(vrm.lookAt);
+      proxy.name = "VRMLookAtQuaternionProxy";
+      vrm.scene.add(proxy);
     }
 
-    this.vrm = vrm;
     this.animationController.attach(vrm);
+  }
 
-    // Load Sequence Animations if available
-    if (this.sequenceUrls && this.sequenceUrls.length > 0) {
-      this.loadSequence(this.sequenceUrls);
+  async loadAnimation(url) {
+    const gltf = await AssetCacheManager.load(url, "animation", this.loader);
+    const animation = gltf.userData.vrmAnimations?.[0];
+    if (!animation) {
+      if (gltf.scene) VRMUtils.deepDispose(gltf.scene);
+      await AssetCacheManager.deleteAsset(url);
+      throw new Error("No animation in asset");
     }
+    return animation;
   }
 
   async loadSequence(urls) {
-    try {
-      const vrmAnimations = [];
-      for (const url of urls) {
-        if (!url) continue;
-        let localUrl = url;
-        if (url.startsWith("http")) {
-          localUrl = await AssetCacheManager.getOrDownload(url, "Animation", "animation");
-        }
-        const animGltf = await new Promise((resolve, reject) => {
-          this.loader.load(localUrl, resolve, undefined, reject);
-        });
-        if (animGltf.userData.vrmAnimations && animGltf.userData.vrmAnimations.length > 0) {
-          vrmAnimations.push(animGltf.userData.vrmAnimations[0]);
-        }
+    const request = ++this.sequenceRequest;
+    const animations = [];
+    for (const url of urls) {
+      if (this.disposed || request !== this.sequenceRequest) return;
+      try {
+        animations.push(await this.loadAnimation(url));
+      } catch {
+        // Keep playing the remaining poses if an asset was deleted.
+        continue;
       }
-      if (vrmAnimations.length > 0) {
-        this.animationController.loadVRMAs(vrmAnimations);
-      } else {
-        // Fallback to procedural if sequence is empty or fails
-        this.animationController._disposeMixer();
-      }
-    } catch (err) {
-      console.error("Failed to load animation sequence:", err);
+    }
+    if (!this.disposed && request === this.sequenceRequest) {
+      this.animationController.loadVRMAs(animations);
     }
   }
 
   async playAnimationUrl(url) {
-    if (!url) return;
+    if (!url || this.disposed) return;
+    const request = ++this.reactionRequest;
     try {
-      let localUrl = url;
-      if (url.startsWith("http")) {
-        localUrl = await AssetCacheManager.getOrDownload(url, "Animation", "animation");
+      const animation = await this.loadAnimation(url);
+      if (!this.disposed && request === this.reactionRequest) {
+        this.animationController.playOverrideAnimation(animation);
       }
-      const animGltf = await new Promise((resolve, reject) => {
-        this.loader.load(localUrl, resolve, undefined, reject);
-      });
-      if (animGltf.userData.vrmAnimations && animGltf.userData.vrmAnimations.length > 0) {
-        const vrma = animGltf.userData.vrmAnimations[0];
-        // Stop current cycle and play this one immediately
-        this.animationController.playOverrideAnimation(vrma);
-      }
-    } catch (err) {
-      console.error("Failed to play custom VRMA:", err);
+    } catch {
+      if (!this.disposed && request === this.reactionRequest) this.triggerReaction();
     }
   }
 
@@ -229,38 +200,15 @@ export class MascotEngine {
     this.boundingBox.getCenter(this.boundingCenter);
 
     const rawHeight = this.boundingSize.y;
-    this.baseScaleFactor = rawHeight > 0 ? 1.62 / rawHeight : 1.0;
+    const targetHeight = 1.62;
+    const scale = rawHeight > 0 ? targetHeight / rawHeight : 1;
+    // Normalize once. User zoom changes the size of the canvas.
+    vrm.scene.scale.setScalar(scale);
+    vrm.scene.position.set(-this.boundingCenter.x, -this.boundingBox.min.y, -this.boundingCenter.z)
+      .multiplyScalar(scale);
 
-    // 2. Position so feet are at y=0 and centered horizontally
-    vrm.scene.position.x = -this.boundingCenter.x;
-    vrm.scene.position.z = -this.boundingCenter.z;
-    vrm.scene.position.y = -this.boundingBox.min.y;
-
-    // 3. Apply initial scale and camera positioning
-    this.updateMascotScale();
-
-    if (vrm.lookAt) {
-      vrm.lookAt.target = this.lookTarget;
-    }
-
-    this.vrm = vrm;
-    this.animationController.attach(vrm);
-  }
-
-  updateMascotScale() {
-    if (!this.vrm || !this.camera) return;
-    const mult = this.scaleMultiplier || 1.0;
-
-    // 1. Update model scale in 3D space
-    this.vrm.scene.scale.setScalar(this.baseScaleFactor * mult);
-
-    // 2. Update camera to fit the new scaled height
-    // targetHeight (1.62) is the height we want to frame perfectly.
-    // By scaling it with mult, we ensure the framing percentage stays same,
-    // while the actual size on screen grows because the canvas grows.
-    const targetHeight = 1.62 * mult;
     const fitDistance = Math.max(
-      3.0 * mult,
+      3.0,
       (targetHeight /
         (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)))) *
         1.4,
@@ -278,11 +226,6 @@ export class MascotEngine {
     this.currentLookTarget.copy(this.restLookTarget);
     this.targetLookTarget.copy(this.restLookTarget);
     this.lookTarget.position.copy(this.restLookTarget);
-  }
-
-  setScaleMultiplier(mult) {
-    this.scaleMultiplier = mult;
-    this.updateMascotScale();
   }
 
   resize(width, height) {
@@ -343,21 +286,6 @@ export class MascotEngine {
     this.lookTarget.position.copy(this.currentLookTarget);
   }
 
-  /**
-   * Returns the body zone that was clicked:
-   *   "head" | "chest" | "belly" | "crotch" | "legs" | null
-   *
-   * Zone thresholds (ratio from feet=0 to head=1):
-   *   legs:   0%  – 28%
-   *   crotch: 28% – 40%
-   *   belly:  40% – 58%
-   *   chest:  58% – 80%
-   *   head:   80% – 100%
-   *
-   * IMPORTANT: We recompute the world-space bounding box on every call so
-   * that scale changes (baseScaleFactor × scaleMultiplier) are reflected.
-   * This avoids the stale-bbox bug where head clicks triggered chest.
-   */
   hitTest(clientX, clientY) {
     if (!this.camera || !this.interactiveObjects.length || !this.vrm) return null;
 
@@ -399,11 +327,12 @@ export class MascotEngine {
   }
 
   triggerReaction(type = "wave") {
+    this.reactionRequest++;
     this.animationController.triggerReaction(type);
   }
 
   startLoop() {
-    if (this.frameId || this.paused || this.disposed) return;
+    if (this.frameId !== null || this.paused || this.disposed || !this.renderer || !this.vrm) return;
 
     const render = () => {
       if (this.paused || this.disposed) {
@@ -432,7 +361,8 @@ export class MascotEngine {
     this.paused = Boolean(paused);
 
     if (this.paused) {
-      if (this.frameId) {
+      this.lastTime = null;
+      if (this.frameId !== null) {
         window.cancelAnimationFrame(this.frameId);
         this.frameId = null;
       }
@@ -443,6 +373,7 @@ export class MascotEngine {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     this.setPaused(true);
     this.animationController.dispose();

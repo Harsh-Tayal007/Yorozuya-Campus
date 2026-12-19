@@ -122,6 +122,7 @@ export class AnimationController {
 
     // VRMA animation
     this.mixer = null
+    this.overrideClip = null
     this.vrmaClips = []
     this.currentVrmaIndex = 0
     this.vrmaTimer = 60
@@ -134,35 +135,53 @@ export class AnimationController {
   // ── Public API ──────────────────────────────────────────────────────────────
 
   loadVRMAs(vrmAnimations) {
-    if (!this.vrm || vrmAnimations.length === 0) return
-
-    // Dispose any existing mixer cleanly before creating a new one
+    if (!this.vrm) return
+    const clips = []
+    for (const animation of vrmAnimations) {
+      try {
+        clips.push(createVRMAnimationClip(animation, this.vrm))
+      } catch {
+        // A clip incompatible with this character should not break the loop.
+        continue
+      }
+    }
+    if (this.overrideClip) {
+      // An initial download may finish in the middle of a greeting.
+      for (const clip of this.vrmaClips) this.mixer.uncacheClip(clip)
+      this.vrmaClips = clips
+      this.currentVrmaIndex = -1
+      return
+    }
     this._disposeMixer()
-
-    this.vrmaClips = vrmAnimations.map((anim) => createVRMAnimationClip(anim, this.vrm))
-    this.mixer = new THREE.AnimationMixer(this.vrm.scene)
-    this._playVrmaIndex(0)
+    this.vrmaClips = clips
+    if (clips.length) {
+      this.mixer = new THREE.AnimationMixer(this.vrm.scene)
+      this._playVrmaIndex(0)
+    }
   }
 
   playOverrideAnimation(vrmaAnimation) {
     if (!this.vrm || !vrmaAnimation) return
-
     const clip = createVRMAnimationClip(vrmaAnimation, this.vrm)
+    this.reaction = null
+    this.mixer ??= new THREE.AnimationMixer(this.vrm.scene)
+    this._clearOverride()
+    this.overrideClip = clip
+    const action = this.mixer.clipAction(clip)
+    action.setLoop(THREE.LoopOnce, 1)
+    action.clampWhenFinished = true
+    action.play()
+    if (this.currentAction) action.crossFadeFrom(this.currentAction, 0.25, false)
+    this.currentAction = action
+    this.vrmaTimer = clip.duration
+  }
 
-    if (!this.mixer) {
-      this.mixer = new THREE.AnimationMixer(this.vrm.scene)
-    }
-
-    const newAction = this.mixer.clipAction(clip)
-    if (this.currentAction) {
-      newAction.reset().play()
-      newAction.crossFadeFrom(this.currentAction, 0.6, true)
-    } else {
-      newAction.play()
-    }
-
-    this.currentAction = newAction
-    this.vrmaTimer = Math.max(clip.duration, 4)
+  _clearOverride() {
+    if (!this.overrideClip) return
+    this.mixer.uncacheClip(this.overrideClip)
+    this.vrmaTimer = 0
+    this.overrideClip = null
+    this.currentAction = null
   }
 
   attach(vrm) {
@@ -185,6 +204,8 @@ export class AnimationController {
   }
 
   triggerReaction(type = "wave") {
+    this._clearOverride()
+    if (this.mixer && !this.vrmaClips.length) this._disposeMixer()
     this.reaction = { type, elapsed: 0, duration: 1.2 }
   }
 
@@ -195,12 +216,15 @@ export class AnimationController {
     this.hoverWeight = damp(this.hoverWeight, this.targetHoverWeight, 7, delta)
     this._updateBlink(delta)
 
-    if (this.mixer) {
-      // VRMA mode — tick mixer, cycle when clip finishes
+    if (this.mixer && !this.reaction) {
       this.vrmaTimer -= delta
       if (this.vrmaTimer <= 0) {
-        this._playVrmaIndex(this.currentVrmaIndex + 1)
+        this._clearOverride()
+        if (this.vrmaClips.length) this._playVrmaIndex(this.currentVrmaIndex + 1)
+        else this._disposeMixer()
       }
+    }
+    if (this.mixer && !this.reaction) {
       this.mixer.update(delta)
 
       // In VRMA mode only apply hover float — mixer handles all bones
@@ -255,6 +279,7 @@ export class AnimationController {
       this.mixer.uncacheRoot(this.mixer.getRoot())
       this.mixer = null
     }
+    this.overrideClip = null
     this.vrmaClips = []
     this.currentAction = null
     this.currentVrmaIndex = 0

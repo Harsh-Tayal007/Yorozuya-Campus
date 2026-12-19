@@ -21,8 +21,8 @@ import { getUniversities } from "@/services/university/universityService"
 import { getProgramsByUniversity } from "@/services/university/programService"
 import { getBranchesByProgram } from "@/services/university/branchService"
 import { uploadAvatar } from "@/services/user/profileService"
-import { account, functions, databases, Query } from "@/lib/appwrite"
-import { DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID } from "@/config/appwrite"
+import { account, functions } from "@/lib/appwrite"
+import { mascotUI, useMascot, useMascotAssets } from "@/mascot/useMascot"
 import { usePush } from "@/context/PushNotificationContext"
 import DeleteAccountModal from "@/components/modals/DeleteAccountModal"
 import { deleteAccountPermanently } from "@/services/user/deleteAccountService"
@@ -134,10 +134,11 @@ const Dropdown = ({ value, onChange, options, disabled, placeholder }) => {
   )
 }
 
-const Toggle = ({ checked, onChange }) => (
-  <button type="button" onClick={() => onChange(!checked)}
+const SwitchThumb = motion.div
+const Toggle = ({ checked, onChange, label }) => (
+  <button type="button" onClick={() => onChange(!checked)} aria-label={label} aria-pressed={checked}
     className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-target ${checked ? "bg-primary" : "bg-border"}`}>
-    <motion.div animate={{ x: checked ? 20 : 2 }} transition={{ type: "spring", stiffness: 500, damping: 30 }}
+    <SwitchThumb animate={{ x: checked ? 20 : 2 }} transition={{ type: "spring", stiffness: 500, damping: 30 }}
       className="absolute top-1 w-4 h-4 rounded-full bg-white shadow-sm" />
   </button>
 )
@@ -1464,53 +1465,11 @@ const CustomizationTab = () => {
 // TAB: MASCOT
 // =============================================================================
 
-// Available VRM characters (add more later)
-const CHARACTERS = [
-  { id: "assistant.vrm", name: "Yorozuya", emoji: "🌟", badge: "Default" },
-  // More characters will be added here in future updates
-]
-
-const MASCOT_PREFS_KEY = "uz_mascot_prefs_v1"
-
-const readMascotPrefs = () => {
-  try {
-    const raw = localStorage.getItem(MASCOT_PREFS_KEY)
-    if (!raw) return {}
-    return JSON.parse(raw)
-  } catch { return {} }
-}
-
-const writeMascotPref = (key, value) => {
-  try {
-    const prefs = readMascotPrefs()
-    localStorage.setItem(MASCOT_PREFS_KEY, JSON.stringify({ ...prefs, [key]: value }))
-    window.dispatchEvent(new CustomEvent("mascot-prefs-changed", { detail: { key, value } }))
-  } catch { /* ignore */ }
-}
-
 const MascotTab = () => {
-  const { disabled, setUserPref, adminDefaults } = useUIPrefs()
+  const { state, visible, setVisible, adminDefaults, locked, blocked, disabled, resolved } = useMascot()
+  const { isMinimized: minimized, sfxEnabled: sfx, sequenceUrls } = state
   const maxLoopAnimations = adminDefaults?.max_loop_animations || 5
-  const prefs = readMascotPrefs()
-
-  const [visible,   setVisible]   = useState(prefs.mascotVisible   !== false)
-  const [minimized, setMinimized] = useState(Boolean(prefs.isMinimized))
-  const [sfx,       setSfx]       = useState(prefs.sfxEnabled      !== false)
-  const [sequenceUrls, setSequenceUrls] = useState(prefs.sequenceUrls ?? [])
-
-  const { data: assets } = useQuery({
-    queryKey: ["mascot-assets"],
-    queryFn: async () => {
-      try {
-        const res = await databases.listDocuments(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, [Query.limit(100)])
-        return res.documents
-      } catch {
-        return []
-      }
-    },
-    staleTime: 0,
-  })
-
+  const { data: assets, isError, isPending } = useMascotAssets()
   const animations = assets?.filter((a) => a.type === "animation") ?? []
 
   const [cachedAssets, setCachedAssets] = useState([])
@@ -1526,28 +1485,12 @@ const MascotTab = () => {
   useEffect(() => {
     loadCache()
 
-    // Sync local toggle UI with global UIController state (e.g. when Ctrl+M is pressed)
-    const onSync = () => {
-      const p = readMascotPrefs()
-      setVisible(p.mascotVisible !== false)
-      setMinimized(Boolean(p.isMinimized))
-      setSfx(p.sfxEnabled !== false)
-    }
-    const onPermanentDisable = () => {
-      setUserPref("mascot_enabled", false)
-      toast.success("Mascot companion disabled", { id: "mascot-bye" })
-    }
-
-    window.addEventListener("mascot-state-sync", onSync)
-    window.addEventListener("mascot-permanent-disable", onPermanentDisable)
-    return () => {
-      window.removeEventListener("mascot-state-sync", onSync)
-      window.removeEventListener("mascot-permanent-disable", onPermanentDisable)
-    }
-  }, [loadCache, setUserPref])
+    window.addEventListener("mascot-cache-changed", loadCache)
+    return () => window.removeEventListener("mascot-cache-changed", loadCache)
+  }, [loadCache])
 
   const handleDeleteAsset = async (url) => {
-    await AssetCacheManager.deleteAsset(url)
+    if (!await AssetCacheManager.deleteAsset(url)) return toast.error("Could not remove the asset")
     setCacheLoading(true)
     await loadCache()
     toast.success("Asset removed from local storage")
@@ -1555,7 +1498,7 @@ const MascotTab = () => {
 
   const handleClearCache = async () => {
     if (window.confirm("Clear all downloaded mascot assets from local storage? They will be downloaded again when needed.")) {
-      await AssetCacheManager.clearAll()
+      if (!await AssetCacheManager.clearAll()) return toast.error("Could not clear the mascot cache")
       setCacheLoading(true)
       await loadCache()
       toast.success("Mascot cache cleared")
@@ -1564,25 +1507,13 @@ const MascotTab = () => {
 
   const totalCacheSize = cachedAssets.reduce((acc, curr) => acc + (curr.size || 0), 0)
 
-  const handleVisibleToggle = (v) => {
-    if (!v) {
-      setVisible(false) // Visually turn off the toggle switch instantly
-      toast.loading("Saying goodbye...", { duration: 2500, id: "mascot-bye" })
-      window.dispatchEvent(new CustomEvent("mascot-hide-request", { detail: { permanent: true } }))
-    } else {
-      window.dispatchEvent(new CustomEvent("mascot-set-visible", { detail: { visible: true } }))
-      setUserPref("mascot_enabled", true)
-      toast.success("Mascot companion enabled")
-    }
-  }
-
   const handleMinimizedToggle = (v) => {
-    window.dispatchEvent(new CustomEvent("mascot-set-minimized", { detail: { minimized: v } }))
+    mascotUI.setMinimized(v)
     toast.success(v ? "Mascot will start minimized" : "Mascot will start expanded")
   }
 
   const handleSfxToggle = (v) => {
-    window.dispatchEvent(new CustomEvent("mascot-set-sfx", { detail: { enabled: v } }))
+    mascotUI.setSfxEnabled(v)
     toast.success(v ? "Mascot sounds enabled" : "Mascot sounds muted")
   }
 
@@ -1621,27 +1552,31 @@ const MascotTab = () => {
       </motion.div>
 
 
-      <Section title="Companion">
+      {locked && <p className="text-sm mb-3">Your administrator manages companion preferences.</p>}
+      {resolved.minimalist && <p className="text-sm mb-3">Turn off minimalist mode to enable the companion.</p>}
+      <fieldset disabled={blocked || locked} className="min-w-0 disabled:opacity-60">
+        <Section title="Companion">
         <PrefRow icon={Bot} label="Show companion" hint="Display the 3D mascot on screen. Press Ctrl+M anytime to toggle.">
           <div className="flex items-center gap-2.5">
             <span className="mascot-shortcut-pill hidden sm:inline-flex">
               <span className="mascot-shortcut-key">Ctrl</span>
               <span className="mascot-shortcut-key">M</span>
             </span>
-            <Toggle checked={visible} onChange={handleVisibleToggle} />
+            <Toggle label="Show companion" checked={visible} onChange={setVisible} />
           </div>
         </PrefRow>
         <PrefRow icon={Bot} label="Start minimized" hint="Mascot loads collapsed to just the pill on each page visit.">
-          <Toggle checked={minimized} onChange={handleMinimizedToggle} />
+          <Toggle label="Start minimized" checked={minimized} onChange={handleMinimizedToggle} />
         </PrefRow>
         <PrefRow
           icon={sfx ? Volume2 : VolumeX}
           label="Sound effects"
           hint="Play sounds when the mascot reacts to taps and speech bubbles."
         >
-          <Toggle checked={sfx} onChange={handleSfxToggle} />
+          <Toggle label="Sound effects" checked={sfx} onChange={handleSfxToggle} />
         </PrefRow>
       </Section>
+      </fieldset>
 
       <Section title="Downloads & Storage">
         <div className="py-3">
@@ -1674,14 +1609,14 @@ const MascotTab = () => {
                   const audio = cachedAssets.filter(a => a.type.toLowerCase() === "audio" || a.type.toLowerCase() === "voice/sfx")
                   const others = cachedAssets.filter(a => !["character", "animation", "audio", "voice/sfx"].includes(a.type.toLowerCase()))
 
-                  const renderGroup = (title, items, Icon) => {
+                  const renderGroup = (title, items, icon) => {
                     if (!items.length) return null
                     const groupSize = items.reduce((acc, curr) => acc + curr.size, 0)
                     return (
                       <div className="mb-4 last:mb-0">
                         <div className="flex items-center justify-between mb-2 px-1">
                           <div className="flex items-center gap-2 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                            <Icon size={13} />
+                            {icon}
                             {title} ({items.length})
                           </div>
                           <span className="text-[10px] font-mono text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">
@@ -1727,10 +1662,10 @@ const MascotTab = () => {
 
                   return (
                     <>
-                      {renderGroup("Characters", chars, User)}
-                      {renderGroup("Animations", anims, FileBox)}
-                      {renderGroup("Audio & Voice", audio, Mic)}
-                      {renderGroup("Other Assets", others, Bot)}
+                      {renderGroup("Characters", chars, <User size={13} />)}
+                      {renderGroup("Animations", anims, <FileBox size={13} />)}
+                      {renderGroup("Audio & Voice", audio, <Mic size={13} />)}
+                      {renderGroup("Other Assets", others, <Bot size={13} />)}
                     </>
                   )
                 })()}
@@ -1740,7 +1675,8 @@ const MascotTab = () => {
         </div>
       </Section>
 
-      <Section title="Animation Sequencer">
+      <fieldset disabled={blocked || locked} className="min-w-0 disabled:opacity-60">
+        <Section title="Animation Sequencer">
         <div className="py-3">
           <p className="text-sm font-medium text-foreground mb-1">Custom Loop Sequence</p>
           <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
@@ -1766,7 +1702,7 @@ const MascotTab = () => {
                         title={atLimit ? "Maximum animations reached" : ""}
                         onClick={() => {
                           const newSeq = [...sequenceUrls, anim.fileUrl]
-                          apply("sequenceUrls", setSequenceUrls, newSeq)
+                          mascotUI.setSequenceUrls(newSeq)
                         }}
                         className="text-xs font-medium px-2 py-1 rounded bg-muted hover:bg-muted/80 disabled:opacity-30 disabled:hover:bg-muted transition-colors shrink-0"
                       >
@@ -1775,7 +1711,7 @@ const MascotTab = () => {
                     </div>
                   )
                 })}
-                {animations.length === 0 && <p className="text-xs text-muted-foreground py-4 text-center">No animations available.</p>}
+                {animations.length === 0 && <p className="text-xs text-muted-foreground py-4 text-center">{isPending ? "Loading animations..." : isError ? "Could not load animations." : "No animations available."}</p>}
               </div>
             </div>
 
@@ -1784,14 +1720,14 @@ const MascotTab = () => {
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex justify-between items-center">
                 <span>Your Sequence</span>
                 {sequenceUrls.length > 0 && (
-                  <button onClick={() => apply("sequenceUrls", setSequenceUrls, [])} className="text-[10px] text-red-400 hover:text-red-500 hover:underline">Clear</button>
+                  <button onClick={() => mascotUI.setSequenceUrls([])} className="text-[10px] text-red-400 hover:text-red-500 hover:underline">Clear</button>
                 )}
               </p>
               <div className="space-y-1.5 min-h-[100px] p-3 rounded-xl border border-dashed border-border/60 bg-muted/20">
                 {sequenceUrls.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center py-6 text-muted-foreground">
                     <span className="text-xs">Sequence is empty.</span>
-                    <span className="text-[10px] mt-1">Default random idle poses will play instead.</span>
+                    <span className="text-[10px] mt-1">The default idle sequence will play.</span>
                   </div>
                 ) : (
                   sequenceUrls.map((url, index) => {
@@ -1800,17 +1736,19 @@ const MascotTab = () => {
                     return (
                       <div
                         key={`${url}-${index}`}
-                        draggable
-                        onDragStart={(e) => e.dataTransfer.setData("text/plain", index.toString())}
+                        draggable={!blocked && !locked}
+                        onDragStart={(e) => e.dataTransfer.setData("application/x-mascot-index", index.toString())}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={(e) => {
                           e.preventDefault()
-                          const fromIdx = parseInt(e.dataTransfer.getData("text/plain"), 10)
-                          if (fromIdx === index) return
+                          const source = e.dataTransfer.getData("application/x-mascot-index")
+                          const fromIdx = Number(source)
+                          if (blocked || locked || !source || !Number.isInteger(fromIdx) ||
+                              fromIdx < 0 || fromIdx >= sequenceUrls.length || fromIdx === index) return
                           const newSeq = [...sequenceUrls]
                           const [moved] = newSeq.splice(fromIdx, 1)
                           newSeq.splice(index, 0, moved)
-                          apply("sequenceUrls", setSequenceUrls, newSeq)
+                          mascotUI.setSequenceUrls(newSeq)
                         }}
                         className="flex items-center justify-between p-2.5 rounded-lg border border-primary/20 bg-primary/10 text-sm cursor-grab active:cursor-grabbing hover:bg-primary/15 transition-colors group"
                       >
@@ -1822,9 +1760,10 @@ const MascotTab = () => {
                           onClick={() => {
                             const newSeq = [...sequenceUrls]
                             newSeq.splice(index, 1)
-                            apply("sequenceUrls", setSequenceUrls, newSeq)
+                            mascotUI.setSequenceUrls(newSeq)
                           }}
-                          className="text-muted-foreground hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all p-1 shrink-0"
+                          className="text-muted-foreground hover:text-red-400 opacity-60 group-hover:opacity-100 focus-visible:opacity-100 transition-all p-1 shrink-0"
+                          aria-label={`Remove ${name} from sequence`}
                           title="Remove from sequence"
                         >
                           <X size={14} />
@@ -1838,6 +1777,7 @@ const MascotTab = () => {
           </div>
         </div>
       </Section>
+      </fieldset>
 
       <Section title="Quick Actions">
         <div className="py-3.5">
