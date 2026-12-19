@@ -453,10 +453,6 @@ export default function AuthModal({ open, mode, onClose, onSwitch }) {
     try {
       await completeSignup(signupData)
       setSuccess(true)
-      navigator.sendBeacon?.(
-        "https://unizuya-stats.harshtayal710.workers.dev/track/activity",
-        JSON.stringify({ userId: null, isNewSignup: true }),
-      )
       setTimeout(() => { onClose(); navigate("/dashboard") }, 1200)
     } catch (err) {
       setError(err?.message || "Signup failed. Please try again.")

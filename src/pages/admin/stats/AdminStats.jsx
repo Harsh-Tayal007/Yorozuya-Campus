@@ -20,10 +20,12 @@ import {
   readJsonSafe,
 } from "@/services/shared/cloudflareWorkerClient"
 
-const WORKER = "https://unizuya-stats.harshtayal710.workers.dev"
+import { STATS_WORKER as WORKER } from "@/services/shared/statsEndpoint"
+import { statsBatcher } from "@/services/shared/statsBatcher"
+import { summarizeStats, usageOrNull } from "@/services/admin/statsSummary"
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const fmt = (n) => (n ?? 0).toLocaleString()
+const fmt = (n) => Number.isFinite(n) ? n.toLocaleString() : "—"
 const shortDate = (d) => {
   if (!d) return ""
   const [, m, day] = d.split("-")
@@ -132,6 +134,11 @@ function ScrollChart({ data, minWidth = 600, height = 240, children }) {
 
 // ── Progress bar ──────────────────────────────────────────────────────────────
 function QuotaBar({ label, used, limit, color, note }) {
+  if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) {
+    return <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+      <span>{label}</span><span>Unavailable</span>
+    </div>
+  }
   const pct = Math.min((used / limit) * 100, 100)
   const danger = pct > 80
   const warn = pct > 60
@@ -205,7 +212,7 @@ function EmptyChart({ message }) {
 }
 
 // ── Manual Flush Button ───────────────────────────────────────────────────────
-// Flushes a specific date's KV data → Appwrite.
+// Flushes a specific date's aggregates to Appwrite.
 // flushSecret comes from VITE_FLUSH_SECRET env var.
 function FlushButton({ onFlushed }) {
   const [state, setState] = useState("idle") // idle | loading | success | error
@@ -286,7 +293,7 @@ function FlushButton({ onFlushed }) {
             <div>
               <p className="text-xs font-semibold text-foreground">Manual flush to Appwrite</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Writes KV data for the selected date into the Appwrite daily_stats collection.
+                Writes the daily totals for the selected date into the Appwrite daily_stats collection.
               </p>
             </div>
 
@@ -302,7 +309,7 @@ function FlushButton({ onFlushed }) {
                            focus:ring-primary"
               />
               <p className="text-[10px] text-muted-foreground/50">
-                Defaults to yesterday. KV keys expire after ~25 h for user data.
+                Only completed UTC days kept by the counter can be archived.
               </p>
             </div>
 
@@ -352,8 +359,10 @@ function FlushButton({ onFlushed }) {
 // ── Fetch all live quotas via the Cloudflare Stats Worker (Proxy) ───────────
 async function fetchLiveQuotas() {
   const SECRET = import.meta.env.VITE_FLUSH_SECRET
+  if (!SECRET) return null
   try {
-    const res = await fetch(`${WORKER}/admin/live-quotas`, {
+    const res = await fetchCloudflareWorker(`${WORKER}/admin/live-quotas`, {
+      timeoutMs: 20000,
       headers: { Authorization: `Bearer ${SECRET}` },
     })
     if (!res.ok) throw new Error(`Worker Quotas ${res.status}`)
@@ -366,6 +375,7 @@ async function fetchLiveQuotas() {
 
 // ══════════════════════════════════════════════════════════════════════════════
 export default function AdminStats() {
+  const latestLoad = useRef(0)
   const [today, setToday] = useState(null)
   const [history, setHistory] = useState([])
   const [loading, setLoading] = useState(true)
@@ -420,40 +430,37 @@ export default function AdminStats() {
   }
 
   const load = useCallback(async () => {
-    setLoading(true); setError(null)
+    const id = ++latestLoad.current
+    setLoading(true)
+    setError(null)
     try {
-      const [tRes, hRes] = await Promise.all([
-        fetchCloudflareWorker(`${WORKER}/stats/today`, {
-          timeoutMs: 10_000,
-          workerName: "Stats worker",
-        }),
-        fetchCloudflareWorker(`${WORKER}/stats`, {
-          timeoutMs: 10_000,
-          workerName: "Stats worker",
-        }),
-      ])
-      if (!tRes.ok || !hRes.ok) throw new Error("Worker returned an error")
-      const tData = await tRes.json()
-      const hData = await hRes.json()
-      setToday(tData)
-      const topUsers = tData.top_token_users ?? []
-      if (topUsers.length) {
-        const map = await resolveUsernames(topUsers.map(u => u.userId))
-        setUsernameMap(map)
+      await statsBatcher.flush()
+      const getStats = async path => {
+        const response = await fetchCloudflareWorker(WORKER + path, {
+          timeoutMs: 10_000, workerName: "Stats worker", cache: "no-store",
+        })
+        if (!response.ok) throw new Error("Stats unavailable")
+        return response.json()
       }
-      const docs = hData.documents ?? []
-      const sorted = [...docs].sort((a, b) => a.date.localeCompare(b.date))
-      setHistory(sorted)
+      const [current, past] = await Promise.allSettled([getStats("/stats/today"), getStats("/stats")])
+      if (id !== latestLoad.current) return
+      const snapshot = current.value
+      const docs = past.value?.documents
+      if (!snapshot?.date || !Number.isFinite(snapshot.page_views)) throw new Error("Today's statistics are unavailable.")
+      setToday(snapshot)
+      setHistory(Array.isArray(docs) ? docs : [])
+      if (!Array.isArray(docs)) setError("History is unavailable. Only today's totals are shown.")
       setLastSync(new Date())
       setSelected(null)
-    } catch (e) {
-      setError(
-        isWorkerUnavailableError(e)
-          ? "Stats worker is unavailable right now. Please retry in a minute."
-          : e.message,
-      )
+      const users = snapshot.top_token_users ?? []
+      const names = await resolveUsernames(users.map(u => u.userId))
+      if (id === latestLoad.current) setUsernameMap(names)
+    } catch {
+      if (id !== latestLoad.current) return
+      setError("Could not refresh platform stats. Any visible totals are from the last successful update.")
+    } finally {
+      if (id === latestLoad.current) setLoading(false)
     }
-    finally { setLoading(false) }
   }, [])
 
   const loadLimits = useCallback(async () => {
@@ -464,7 +471,7 @@ export default function AdminStats() {
         workerName: "Stats worker",
       })
       if (res.ok) setLimits(await res.json())
-    } catch { }
+    } catch { /* Keep the current limits when the service is offline. */ }
     finally { setLimitsLoading(false) }
   }, [])
 
@@ -493,7 +500,12 @@ export default function AdminStats() {
     setQuotasLoading(true)
     try {
       const data = await fetchLiveQuotas()
-      if (data) {
+      if (!data) {
+        setCfWorkerStats(prev => ({ ...prev, live: false, kv: null }))
+        setResendStats(prev => ({ ...prev, live: false }))
+        setImprovMxStats(prev => ({ ...prev, live: false }))
+        setAppwriteExecs(prev => ({ ...prev, live: false }))
+      } else {
         if (data.resend) setResendStats(prev => ({ ...prev, ...data.resend }))
         if (data.cloudflare) setCfWorkerStats(prev => ({ ...prev, ...data.cloudflare }))
         if (data.improvmx) setImprovMxStats(prev => ({ ...prev, ...data.improvmx }))
@@ -552,80 +564,44 @@ export default function AdminStats() {
     finally { setLimitsSaving(false) }
   }
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    // Let navigation tracking enqueue this view before the first snapshot.
+    const timer = setTimeout(load, 0)
+    return () => clearTimeout(timer)
+  }, [load])
 
-  const buildActivityData = () => {
-    const todayDate = today?.date
-    const hist = history
-      .filter(d => d.date !== todayDate)
-      .slice(-14)
-      .map(d => ({
-        date: shortDate(d.date),
-        fullDate: d.date,
-        isToday: false,
-        "Active users": d.active_users ?? 0,
-        "Page views": d.page_views ?? 0,
-        "New signups": d.new_signups ?? 0,
-      }))
+  useEffect(() => {
+    const refreshDay = () => {
+      if (document.visibilityState === "visible" && today?.date !== new Date().toISOString().slice(0, 10)) load()
+    }
+    const interval = setInterval(refreshDay, 60_000)
+    document.addEventListener("visibilitychange", refreshDay)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshDay)
+    }
+  }, [load, today?.date])
 
-    if (today) hist.push({
-      date: shortDate(today.date) + " ★",
-      fullDate: today.date,
-      isToday: true,
-      "Active users": today.active_users ?? 0,
-      "Page views": today.page_views ?? 0,
-      "New signups": today.new_signups ?? 0,
-    })
-
-    return hist
-  }
-
-  const buildGeminiData = () => {
-    const todayDate = today?.date
-    const rows = history
-      .filter(d => d.date !== todayDate)
-      .slice(-14)
-      .map(d => ({
-        date: shortDate(d.date),
-        isToday: false,
-        "Total": d.gemini_tokens_total ?? 0,
-        "CGPA": d.gemini_tokens_cgpa ?? 0,
-        "Timetable": d.gemini_tokens_timetable ?? 0,
-      }))
-    if (today) rows.push({
-      date: shortDate(today.date) + " ★",
-      isToday: true,
-      "Total": today.gemini_tokens_total ?? 0,
-      "CGPA": today.gemini_tokens_cgpa ?? 0,
-      "Timetable": today.gemini_tokens_timetable ?? 0,
-    })
-    return rows
-  }
-
-  const activityData = buildActivityData()
-  const geminiData = buildGeminiData()
-
-  const todayActive = today?.active_users ?? 0
-  const todayViews = today?.page_views ?? 0
-  const todaySignups = today?.new_signups ?? 0
-  const todayTokens = today?.gemini_tokens_total ?? 0
-  const todayEmails = today?.resend_emails_sent ?? 0
-
-  const histMAU = history.slice(-30).reduce((s, d) => s + (d.active_users ?? 0), 0)
-  const histWAU = history.slice(-7).reduce((s, d) => s + (d.active_users ?? 0), 0)
-  const histTokens = history.slice(-30).reduce((s, d) => s + (d.gemini_tokens_total ?? 0), 0)
-  const histEmails = history.slice(-30).reduce((s, d) => s + (d.resend_emails_sent ?? 0), 0)
-
-  const totalMAU = histMAU + todayActive
-  const totalWAU = histWAU + todayActive
-  const totalTokens = histTokens + todayTokens
-  const totalEmails = histEmails + todayEmails
-
-  // Keep the page_views-based estimate as a fallback when CF API token is absent
-  const totalWorkerReqsFallback = history.reduce((s, d) => s + (d.page_views ?? 0), 0) + todayViews
-  // Real CF worker today count: prefer GraphQL result, fall back to page_views proxy
-  const cfTodayReal = cfWorkerStats.today > 0 ? cfWorkerStats.today : todayViews
-  const cfMonthlyReal = cfWorkerStats.monthly > 0 ? cfWorkerStats.monthly : totalWorkerReqsFallback
+  const summary = summarizeStats(today, history)
+  const dayLabel = row => shortDate(row.date) + (row.date === today.date ? " ★" : "")
+  const activityData = summary.rows.map(row => ({
+    date: dayLabel(row), fullDate: row.date, isToday: row.date === today.date,
+    "Active users": row.active_users ?? null,
+    "Page views": row.page_views ?? null,
+    "New signups": row.new_signups ?? null,
+  }))
+  const geminiData = summary.rows.map(row => ({
+    date: dayLabel(row), isToday: row.date === today.date,
+    Total: row.gemini_tokens_total ?? null,
+    CGPA: row.gemini_tokens_cgpa ?? null,
+    Timetable: row.gemini_tokens_timetable ?? null,
+  }))
+  const todayActive = today?.active_users
+  const todayViews = today?.page_views
+  const todaySignups = today?.new_signups
+  const todayTokens = today?.gemini_tokens_total
+  const todayEmails = today?.resend_emails_sent
+  const coverage = summary.days + " of 30 days recorded"
 
   return (
     <div className="space-y-8 mx-auto max-w-7xl pb-10">
@@ -635,7 +611,7 @@ export default function AdminStats() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Platform Stats</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Live today + 30-day history · flushed to Appwrite at midnight UTC
+            Daily totals use UTC · previous day archived at 00:05 UTC
           </p>
         </div>
 
@@ -648,8 +624,8 @@ export default function AdminStats() {
           )}
 
           <button
-            onClick={load}
-            disabled={loading}
+            onClick={() => { load(); loadQuotas(); loadStorageStats() }}
+            disabled={loading || quotasLoading || storageLoading}
             className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg
                        border border-border hover:bg-muted transition-colors disabled:opacity-50">
             {loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
@@ -670,15 +646,15 @@ export default function AdminStats() {
 
       {/* ── TODAY LIVE ── */}
       <Section
-        title="Today - live"
-        hint="Counts are live from Cloudflare KV - updated instantly on every visit. Flushed to Appwrite database at midnight UTC."
+        title="Today (UTC)"
+        hint="Use Refresh for the latest totals. Events can arrive a few seconds after a visit."
       >
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard icon={Users} label="Active users" value={fmt(todayActive)}
             accent="#3b82f6" loading={loading} />
           <StatCard icon={Eye} label="Page views" value={fmt(todayViews)}
             accent="#8b5cf6" loading={loading}
-            sub="across all layouts combined" />
+            sub="page loads and navigation" />
           <StatCard icon={UserPlus} label="New signups" value={fmt(todaySignups)}
             accent="#10b981" loading={loading} />
           <StatCard icon={Mail} label="Emails sent" value={fmt(todayEmails)}
@@ -689,24 +665,26 @@ export default function AdminStats() {
       {/* ── 30-DAY SUMMARY ── */}
       <Section
         title="30-day summary"
-        hint="Includes today's live data so these numbers are never 0 on day 1. History accumulates after each midnight flush."
+        hint={today?.tracking_since
+          ? "Distinct users are counted from " + today.tracking_since + " UTC. Missing days are left blank."
+          : "Distinct users require the updated statistics service. Missing days are left blank."}
       >
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatCard icon={Users} label="MAU (30 days)" value={fmt(totalMAU)}
-            accent="#3b82f6" sub="sum of daily actives" loading={loading} />
-          <StatCard icon={TrendingUp} label="WAU (7 days)" value={fmt(totalWAU)}
-            accent="#8b5cf6" sub="last 7 days" loading={loading} />
-          <StatCard icon={Sparkles} label="Gemini tokens" value={fmt(totalTokens)}
-            accent="#ec4899" sub="this month" loading={loading} />
-          <StatCard icon={Mail} label="Emails sent" value={fmt(totalEmails)}
-            accent="#f59e0b" sub="this month" loading={loading} />
+          <StatCard icon={Users} label="MAU (30 days)" value={fmt(summary.mau)}
+            accent="#3b82f6" sub="distinct accounts" loading={loading} />
+          <StatCard icon={TrendingUp} label="WAU (7 days)" value={fmt(summary.wau)}
+            accent="#8b5cf6" sub="distinct accounts" loading={loading} />
+          <StatCard icon={Sparkles} label="Gemini tokens" value={fmt(summary.tokens)}
+            accent="#ec4899" sub={coverage} loading={loading} />
+          <StatCard icon={Mail} label="Emails sent" value={fmt(summary.emails)}
+            accent="#f59e0b" sub={coverage} loading={loading} />
         </div>
       </Section>
 
       {/* ── USER ACTIVITY CHART ── */}
       <Section
         title="User activity - last 14 days + today ★"
-        hint="Page views = every layout mount (PublicLayout, UserLayout, AdminLayout). Active users = unique userId seen today. Drag or touch-scroll to pan on small screens."
+        hint="Page views count initial loads and changes of page. Active users count each signed-in account once per UTC day. Gaps indicate missing records."
       >
         <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
           {selected && (
@@ -1076,21 +1054,19 @@ export default function AdminStats() {
       */}
       <Section
         title="Service quotas - free tier limits"
-        hint="Worker requests via CF GraphQL Analytics (falls back to page-view proxy if CF_API_TOKEN Worker secret is absent). Resend + ImprovMX via live API. Appwrite shows real function execution count."
+        hint="Usage comes from each provider. Unavailable data is shown separately from zero usage."
       >
         <div className="rounded-xl border border-border bg-card px-5 py-5 space-y-5">
 
           <QuotaBar
             label="Cloudflare Worker requests (today)"
-            note={cfWorkerStats.live
-              ? "(live · CF GraphQL Analytics)"
-              : "(est. from page views · set CF_API_TOKEN Worker secret for live)"}
-            used={cfTodayReal} limit={100_000} color="#3b82f6"
+            note="Cloudflare Analytics"
+            used={usageOrNull(cfWorkerStats, "today")} limit={100_000} color="#3b82f6"
           />
           <QuotaBar
             label="Cloudflare Worker requests (this month)"
-            note={cfWorkerStats.live ? "(live · resets monthly)" : "(est. from page views history)"}
-            used={cfMonthlyReal} limit={1_000_000} color="#60a5fa"
+            note="Cloudflare Analytics"
+            used={usageOrNull(cfWorkerStats, "monthly")} limit={1_000_000} color="#60a5fa"
           />
 
           {cfWorkerStats.kv && (
@@ -1124,17 +1100,17 @@ export default function AdminStats() {
               <QuotaBar
                 label="Resend emails (this month)"
                 note="(live · Resend API)"
-                used={resendStats.monthly} limit={resendStats.monthlyLimit} color="#f59e0b"
+                used={usageOrNull(resendStats, "monthly")} limit={resendStats.monthlyLimit} color="#f59e0b"
               />
               <QuotaBar
                 label="Resend emails (today)"
                 note="(live · daily limit)"
-                used={resendStats.daily} limit={resendStats.dailyLimit} color="#fbbf24"
+                used={usageOrNull(resendStats, "daily")} limit={resendStats.dailyLimit} color="#fbbf24"
               />
               <QuotaBar
                 label="ImprovMX forwards — daily limit"
                 note={improvMxStats.live ? "(live)" : "(plan limit · daily used unavailable via API)"}
-                used={improvMxStats.dailyUsed ?? 0} limit={improvMxStats.dailyLimit} color="#34d399"
+                used={usageOrNull(improvMxStats, "dailyUsed")} limit={improvMxStats.dailyLimit} color="#34d399"
               />
             </>
           )}
@@ -1142,9 +1118,9 @@ export default function AdminStats() {
           <QuotaBar label="Gemini 2.5 Flash tokens" note="(daily free limit)" used={todayTokens} limit={1_000_000} color="#ec4899" />
 
           <QuotaBar
-            label="Appwrite function executions (this month)"
+            label="Appwrite function executions (last 30 days)"
             note={appwriteExecs.live ? "(live · Appwrite SDK)" : "(est. · check worker credentials)"}
-            used={appwriteExecs.count} limit={appwriteExecs.limit} color="#8b5cf6"
+            used={usageOrNull(appwriteExecs, "count")} limit={appwriteExecs.limit} color="#8b5cf6"
           />
 
           <p className="text-[11px] text-muted-foreground/50 pt-1 border-t border-border">

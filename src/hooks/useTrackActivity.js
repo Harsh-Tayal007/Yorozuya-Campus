@@ -1,32 +1,46 @@
-import { useEffect } from "react"
-import { account } from "@/lib/appwrite"
+import { useEffect, useRef } from "react"
+import { useLocation } from "react-router-dom"
+import { useAuth } from "@/context/AuthContext"
 import { statsBatcher } from "@/services/shared/statsBatcher"
 
-/**
- * useTrackActivity
- *
- * Tracks a single "activity" event per browser session.
- *
- * The dedup logic lives in StatsBatcher.push() (sessionStorage flag), so even
- * if this hook fires multiple times (React StrictMode, layout re-mounts, route
- * transitions) only ONE event reaches the queue and ultimately ONE KV write
- * is produced for this user's session.
- */
 export function useTrackActivity() {
+  const { pathname } = useLocation()
+  const { currentUser, isLoading } = useAuth()
+  const userId = currentUser?.$id
+  const lastPage = useRef(null)
+  const lastActive = useRef(null)
+
   useEffect(() => {
-    const track = async () => {
-      try {
-        const user = await account.get().catch(() => null)
-        statsBatcher.push({
-          type: "activity",
-          userId: user?.$id || null,
-          isNewSignup: false,
-        })
-      } catch {
-        // Silently ignore — never block the UI for analytics
+    if (pathname === "/oauth/callback") return
+    if (isLoading && /^\/(admin|dashboard|login|signup|complete-profile)(\/|$)/.test(pathname)) return
+    // Navigate can replace browser history before React commits the next
+    // transition. Ignore that intermediate path and StrictMode remounts.
+    const timer = setTimeout(() => {
+      if (window.location.pathname === pathname && pathname !== lastPage.current) {
+        lastPage.current = pathname
+        statsBatcher.push({ type: "view" })
+      }
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [pathname, isLoading])
+
+  useEffect(() => {
+    if (isLoading || !userId) return
+    const record = () => {
+      if (document.visibilityState === "hidden") return
+      const key = userId + ":" + new Date().toISOString().slice(0, 10)
+      if (key !== lastActive.current && statsBatcher.push({ type: "active", userId })) {
+        lastActive.current = key
       }
     }
-    track()
-  // Empty deps: run once on mount. StatsBatcher deduplicates within the session.
-  }, [])
+    record()
+    document.addEventListener("visibilitychange", record)
+    window.addEventListener("pointerdown", record)
+    window.addEventListener("keydown", record)
+    return () => {
+      document.removeEventListener("visibilitychange", record)
+      window.removeEventListener("pointerdown", record)
+      window.removeEventListener("keydown", record)
+    }
+  }, [userId, isLoading, pathname])
 }

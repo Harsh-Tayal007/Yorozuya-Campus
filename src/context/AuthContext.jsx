@@ -15,6 +15,7 @@ import { upsertSavedAccount, vaultStore, vaultRefreshTTL } from "@/lib/savedAcco
 import { getActiveBan } from "@/services/moderation/banService"
 import { unsubscribeFromPush } from "@/services/notification/pushSubscriptionService"
 import { sendVerificationEmail } from "@/services/auth/emailVerificationService"
+import { statsBatcher } from "@/services/shared/statsBatcher"
 
 const AuthContext = createContext(null)
 
@@ -280,6 +281,7 @@ export const AuthProvider = ({ children }) => {
       bio: null, yearOfStudy: null,
     })
 
+    statsBatcher.push({ type: "signup" })
     await account.createEmailPasswordSession(email, password)
     const loggedInUser = await account.get()
 

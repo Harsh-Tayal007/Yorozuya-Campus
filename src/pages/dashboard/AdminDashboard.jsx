@@ -1,5 +1,6 @@
 // src/pages/dashboard/AdminDashboard.jsx
 import { useNavigate } from "react-router-dom"
+import { useCollectionStats } from "@/services/admin/statsService"
 import { useQuery } from "@tanstack/react-query"
 import { databases } from "@/lib/appwrite"
 import { Query } from "appwrite"
@@ -107,7 +108,7 @@ function StatCard({ config, value, disabled }) {
             {value === undefined ? (
               <div className="h-8 w-12 bg-muted/50 rounded-lg animate-pulse" />
             ) : (
-              <p className="text-3xl font-bold tracking-tight text-foreground">{value}</p>
+              <p className="text-3xl font-bold tracking-tight text-foreground">{value ?? "—"}</p>
             )}
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">
               {config.label}
@@ -206,31 +207,7 @@ export default function AdminDashboard() {
   const { hasPermission, currentUser } = useAuth()
   const navigate = useNavigate()
 
-  const { data: stats } = useQuery({
-    queryKey: ["admin-stats"],
-    queryFn: async () => {
-      const [universities, programs, branches, syllabus, units, resources, pyqs] =
-        await Promise.all([
-          databases.listDocuments(DATABASE_ID, collections.universities, [Query.limit(1)]),
-          databases.listDocuments(DATABASE_ID, collections.programs, [Query.limit(1)]),
-          databases.listDocuments(DATABASE_ID, collections.branches, [Query.limit(1)]),
-          databases.listDocuments(DATABASE_ID, collections.syllabus, [Query.limit(1)]),
-          databases.listDocuments(DATABASE_ID, collections.units, [Query.limit(1)]),
-          databases.listDocuments(DATABASE_ID, collections.resources, [Query.limit(1)]),
-          databases.listDocuments(DATABASE_ID, collections.pyqs, [Query.limit(1)]),
-        ])
-      return {
-        universities: universities.total,
-        programs: programs.total,
-        branches: branches.total,
-        syllabus: syllabus.total,
-        units: units.total,
-        resources: resources.total,
-        pyqs: pyqs.total,
-      }
-    },
-    staleTime: 1000 * 60 * 5,
-  })
+  const { data: stats } = useCollectionStats(collections, "admin")
 
   const { data: activities = [] } = useQuery({
     queryKey: ["admin-activity"],

@@ -1,6 +1,5 @@
 import { Navbar, UserSidebar } from "@/components"
 import { useSidebar } from "@/context/SidebarContext"
-import { useTrackActivity } from "@/hooks/useTrackActivity"
 import { Outlet, useLocation } from "react-router-dom"
 import { lazy, Suspense, useState, useEffect } from "react"
 import { useUIPrefs } from "@/context/UIPrefsContext"
@@ -8,7 +7,6 @@ import { useUIPrefs } from "@/context/UIPrefsContext"
 const TargetCursor = lazy(() => import("@/components/home/TargetCursor"))
 
 const UserLayout = () => {
-  useTrackActivity()
   const { handleEdgeHover } = useSidebar()
   const { pathname } = useLocation()
 

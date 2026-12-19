@@ -35,11 +35,9 @@ function StatCard({ value, label, index }) {
                       transition-[border-color,box-shadow] duration-200 ease-out">
         <p className="text-3xl sm:text-4xl font-bold bg-gradient-to-r from-blue-500 to-indigo-500
                       bg-clip-text text-transparent tabular-nums">
-          <CountUp
-            to={value ?? 0}
-            separator=","
-            duration={1.5}
-          />
+          {value == null
+            ? <span aria-label={value === null ? "Count unavailable" : "Loading count"}>—</span>
+            : <CountUp to={value} separator="," duration={1.5} />}
         </p>
         <p className="text-xs uppercase tracking-wider text-muted-foreground mt-2 font-medium">
           {label}
@@ -82,7 +80,7 @@ export default function StatsSection({ stats, isLoading }) {
           baseRotation={0}
           blurStrength={2}
         >
-          Real numbers from the platform, updated in real time.
+          Platform totals refresh every five minutes.
         </ScrollReveal>
       </div>
 

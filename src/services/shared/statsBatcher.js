@@ -1,140 +1,106 @@
-/**
- * StatsBatcher — KV-write-efficient event batcher
- *
- * Strategy to stay within Cloudflare KV 1,000 writes/day free limit:
- *
- *  1. FLUSH_INTERVAL raised to 60 s (was 10 s) — 6× fewer timer-triggered writes.
- *  2. Session-level dedup: each event type is only pushed ONCE per browser session
- *     (sessionStorage flag). Re-renders / React StrictMode double-invocations
- *     produce zero extra KV writes.
- *  3. All queued events are sent in a single POST → the Worker collapses them into
- *     one KV write (or at most one read + one write) instead of N individual writes.
- *  4. On page-hide / visibility-hidden the queue is flushed immediately via
- *     sendBeacon so no data is lost on tab close.
- *
- * KV write budget at scale (rough math):
- *   - 1 write per user session   (activity deduplicated by sessionStorage)
- *   - 60-second batching window  (all events within the window = 1 write)
- *   - 1,000 writes/day ÷ 24 h = ~41 writes/hour → supports ~41 concurrent
- *     sessions starting per hour without ever hitting the limit in normal use.
- *   - Non-activity events (AI tokens, emails) are rare and already batched.
- */
+import { TRACKING_URL } from "./statsEndpoint.js"
 
-const WORKER = "https://unizuya-stats.harshtayal710.workers.dev"
+const QUEUE_KEY = "uz_stats_pending_v2"
+const MAX_AGE = 24 * 60 * 60 * 1000
+const BATCH_SIZE = 32
 
-/**
- * How long (ms) we wait before flushing the queue.
- * 60 s is a good balance: captures everything in a page session while
- * cutting timer-triggered writes to 1/6th of the old 10 s default.
- */
-const FLUSH_INTERVAL = 60_000
-
-/**
- * sessionStorage key used to mark that an "activity" event has already
- * been sent this browser session. Prevents duplicate KV writes from
- * React StrictMode double-invocations, route changes, or hot-reloads.
- */
-const SESSION_ACTIVITY_KEY = "unizuya_activity_tracked"
-
-class StatsBatcher {
-  constructor() {
-    /** @type {Array<{type: string, [key: string]: any, timestamp: number}>} */
+// A page hide can happen while a request is still in flight. Keep the same IDs
+// through retries and reloads so an acknowledgement lost on unload is harmless.
+export class StatsBatcher {
+  constructor(url) {
+    this.url = url
     this.queue = []
-    /** @type {ReturnType<typeof setTimeout> | null} */
     this.timer = null
-    this.isSetup = false
+    this.inFlight = null
+    this.backoff = 2000
+    this.batchSize = BATCH_SIZE
+    if (!url || typeof window === "undefined") return
 
-    if (typeof window !== "undefined") {
-      this._setupListeners()
-    }
-  }
-
-  _setupListeners() {
-    if (this.isSetup) return
-    this.isSetup = true
-
-    const handleFlush = () => this.flush()
-
-    window.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") handleFlush()
-    })
-    window.addEventListener("pagehide", handleFlush)
-  }
-
-  /**
-   * Push an event into the batch queue.
-   *
-   * For events of type "activity" we additionally gate on a sessionStorage
-   * flag so the same user's page-view/active-user increment only happens
-   * ONCE per browser session regardless of how many components call push().
-   *
-   * @param {{ type: string, [key: string]: any }} event
-   * @returns {boolean} true if the event was accepted, false if deduped
-   */
-  push(event) {
-    if (event.type === "activity") {
-      if (typeof sessionStorage !== "undefined") {
-        if (sessionStorage.getItem(SESSION_ACTIVITY_KEY)) {
-          // Already tracked this session — skip to avoid an extra KV write
-          return false
-        }
-        sessionStorage.setItem(SESSION_ACTIVITY_KEY, "1")
-      }
-    }
-
-    this.queue.push({
-      ...event,
-      timestamp: Date.now(),
-    })
-
-    if (!this.timer) {
-      this.timer = setTimeout(() => this.flush(), FLUSH_INTERVAL)
-    }
-
-    return true
-  }
-
-  /**
-   * Immediately send whatever is in the queue and reset the timer.
-   * Safe to call multiple times — no-ops when the queue is empty.
-   */
-  flush() {
-    if (this.queue.length === 0) return
-
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-
-    const payload = JSON.stringify(this.queue)
-    this.queue = []
-
-    const url = `${WORKER}/track/batch`
-
-    if (typeof navigator !== "undefined" && navigator.sendBeacon) {
-      // sendBeacon survives page unload; use Blob to set content-type
-      const blob = new Blob([payload], { type: "application/json" })
-      const queued = navigator.sendBeacon(url, blob)
-      if (!queued) {
-        this._fallbackFetch(url, payload)
-      }
-    } else {
-      this._fallbackFetch(url, payload)
-    }
-  }
-
-  async _fallbackFetch(url, payload) {
     try {
-      await fetch(url, {
+      const saved = JSON.parse(sessionStorage.getItem(QUEUE_KEY))
+      if (Array.isArray(saved)) this.queue = saved.filter(e => e?.id && e.timestamp > Date.now() - MAX_AGE).slice(-256)
+    } catch { /* Private browsing can disable storage. */ }
+    if (this.queue.length) this.schedule(0)
+    const flush = () => this.flush()
+    window.addEventListener("pagehide", flush)
+    window.addEventListener("online", flush)
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush()
+    })
+  }
+
+  save() {
+    try {
+      if (this.queue.length) sessionStorage.setItem(QUEUE_KEY, JSON.stringify(this.queue))
+      else sessionStorage.removeItem(QUEUE_KEY)
+    } catch { /* In-memory queue still works. */ }
+  }
+
+  schedule(delay) {
+    if (this.timer !== null || this.inFlight || !this.queue.length) return
+    this.timer = setTimeout(() => this.flush(), delay)
+  }
+
+  push(event) {
+    if (!this.url) return false
+    try {
+      const entry = { ...event, id: crypto.randomUUID(), timestamp: Date.now() }
+      if (this.queue.length >= 256) this.queue.shift()
+      this.queue.push(entry)
+      this.save()
+      if (this.queue.length >= BATCH_SIZE || document.visibilityState === "hidden") this.flush()
+      else this.schedule(3000)
+      return true
+    } catch { return false } // Analytics must never break login, signup or an AI scan.
+  }
+
+  flush() {
+    if (this.inFlight) return this.inFlight
+    clearTimeout(this.timer)
+    this.timer = null
+    this.queue = this.queue.filter(e => e.timestamp > Date.now() - MAX_AGE)
+    const batch = this.queue.slice(0, this.batchSize)
+    if (!batch.length) return
+    this.inFlight = this.send(batch).finally(() => {
+      this.inFlight = null
+      this.schedule(this.backoff)
+    })
+    return this.inFlight
+  }
+
+  async send(batch) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 10000)
+    try {
+      const response = await fetch(this.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: payload,
+        credentials: "omit",
+        body: JSON.stringify(batch),
         keepalive: true,
+        signal: controller.signal,
       })
-    } catch (err) {
-      console.warn("[StatsBatcher] Fallback fetch failed:", err)
+      if (response.status === 400 || response.status === 413) {
+        // Isolate permanently malformed entries so one cannot block a whole tab.
+        if (batch.length > 1) {
+          this.batchSize = Math.ceil(batch.length / 2)
+          this.backoff = 0
+          return
+        }
+      } else if (!response.ok || (await response.json()).ok !== true) {
+        throw new Error("Unconfirmed batch")
+      }
+      const sent = new Set(batch.map(e => e.id))
+      this.queue = this.queue.filter(e => !sent.has(e.id))
+      this.save()
+      this.batchSize = BATCH_SIZE
+      this.backoff = 0
+    } catch {
+      this.backoff = Math.min(60000, Math.max(2000, this.backoff * 2))
+    } finally {
+      clearTimeout(timeout)
     }
   }
 }
 
-export const statsBatcher = new StatsBatcher()
+export const statsBatcher = new StatsBatcher(TRACKING_URL)

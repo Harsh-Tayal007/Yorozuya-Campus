@@ -7,8 +7,7 @@ import { useState, useEffect, useRef, lazy, Suspense } from "react"
 import { Link } from "react-router-dom"
 import { ChevronRight, Zap, Check, Users, Shield, Bell, ArrowRight } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
-import { useQuery } from "@tanstack/react-query"
-import { getPublicStats } from "@/services/admin/statsService"
+import { useCollectionStats } from "@/services/admin/statsService"
 import { Skeleton } from "@/components/ui/skeleton"
 import useSeoMeta from "@/hooks/useSeoMeta"
 import { useUIPrefs } from "@/context/UIPrefsContext"
@@ -146,12 +145,7 @@ export default function Home() {
     return () => { document.body.style.overflow = "" }
   }, [roadmapOpen])
 
-  const { data: stats, isLoading: statsLoading } = useQuery({
-    queryKey: ["public-stats"],
-    queryFn: getPublicStats,
-    staleTime: 1000 * 60 * 5,
-    gcTime: 1000 * 60 * 30,
-  })
+  const { data: stats, isLoading: statsLoading } = useCollectionStats()
 
   const openAuth = (mode = "signup") => setAuthModal({ open: true, mode })
   const closeAuth = () => setAuthModal(a => ({ ...a, open: false }))

@@ -10,7 +10,6 @@ import {
   Megaphone,
   ClipboardCheck, Mail, Palette
 } from "lucide-react"
-import { useTrackActivity } from "@/hooks/useTrackActivity"
 
 const NAVBAR_H = 58
 const SIDEBAR_W = 224  // 14rem
@@ -176,7 +175,6 @@ function AdminTopBar({ setSidebarOpen }) {
 }
 
 export default function AdminLayout() {
-  useTrackActivity()
   const { hasPermission } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1024)
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 1024)

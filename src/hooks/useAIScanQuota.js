@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { fetchCloudflareWorker } from "@/services/shared/cloudflareWorkerClient"
 
-const WORKER = "https://unizuya-stats.harshtayal710.workers.dev"
+import { STATS_WORKER as WORKER } from "@/services/shared/statsEndpoint"
 
 export function useAIScanQuota(userId, tool) {
   const [quota, setQuota] = useState(null) // { used, limit, allowed }
