@@ -4,10 +4,7 @@ import { X, Volume2, VolumeX, Maximize, FileBox, User, Download, Check, Settings
 import { toast } from "sonner"
 import AssetCacheManager from "./AssetCacheManager"
 import { interactionAssets } from "./mascotConfig"
-
-// Estimated max menu dimensions — used for viewport clamping in UIController.openContextMenu
-const MENU_W = 256
-const MENU_MAX_H = 380
+import { MENU_WIDTH, MENU_MAX_HEIGHT } from "./UIController"
 
 export default function MascotContextMenu({ uiState, uiController, adminDefaults, assets, forceDefaults }) {
   const [activeTab, setActiveTab] = useState("main")
@@ -172,8 +169,8 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
           style={{
             left: x,
             top: y,
-            width: MENU_W,
-            maxHeight: "min(" + MENU_MAX_H + "px, calc(100vh - 8px))",
+            width: MENU_WIDTH,
+            maxHeight: "min(" + MENU_MAX_HEIGHT + "px, calc(100vh - 16px))",
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -218,6 +215,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
                   </div>
                   <input
                     type="range"
+                    aria-label="Mascot size"
                     min="0"
                     max="100"
                     step="1"
@@ -248,6 +246,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
                   </div>
                   <input
                     type="range"
+                    aria-label="Sound effects volume"
                     min="0"
                     max="100"
                     step="1"

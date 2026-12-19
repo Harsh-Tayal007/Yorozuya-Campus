@@ -15,6 +15,7 @@ const DEFAULT_STATE = {
   character: null,
   sequenceUrls: [],
   stageSize: null,
+  dock: null,
   mascotScale: 1.0,
   contextMenuOpen: false,
   contextMenuPosition: { x: 0, y: 0 },
@@ -29,11 +30,37 @@ export function animationUrls(value) {
   return Array.isArray(value) ? value.filter(url => typeof url === "string" && url.trim()) : []
 }
 
-export function stageMetrics(scale, viewportWidth, viewportHeight) {
-  const size = Math.max(1, Math.min(Math.round(420 * scale), viewportWidth - 24, viewportHeight - 24))
-  // The fitted model fills about 70% of the transparent, square canvas.
-  const padding = 12 - Math.round(size * 0.12)
-  return { width: size, height: size, padding, bottomPadding: padding, viewportWidth, viewportHeight }
+// Leave room on the canvas for poses. Only the standing figure is constrained
+// by the window. Its transparent margins can extend beyond the viewport.
+export const STANDING_FILL = 0.86
+export const MENU_WIDTH = 256
+export const MENU_MAX_HEIGHT = 380
+
+export function stageMetrics(scale, viewportWidth, viewportHeight, aspect = 0.31) {
+  const fraction = clamp((scale - 0.5) / 1.1, 0, 1)
+  const headroom = Math.ceil(viewportHeight * 0.018)
+  const fullHeight = Math.max(1, Math.min(viewportHeight - headroom - 3, (viewportWidth - 8) / aspect))
+  const minimum = Math.min(144, fullHeight * 0.25)
+  const bodyHeight = Math.round(minimum + (fullHeight - minimum) * fraction)
+  const bodyWidth = Math.round(bodyHeight * aspect)
+  const size = Math.max(1, Math.round(bodyHeight / STANDING_FILL))
+  const side = Math.round((bodyWidth - size) / 2)
+  const vertical = Math.round((bodyHeight - size) / 2)
+  const minX = side + 4
+  const minY = vertical + headroom
+  return {
+    width: size, height: size, viewportWidth, viewportHeight, bodyWidth, bodyHeight,
+    fullBodyWidth: Math.round(fullHeight * aspect),
+    minX, maxX: Math.max(minX, minX + viewportWidth - bodyWidth - 8),
+    minY, maxY: Math.max(minY, minY + viewportHeight - bodyHeight - headroom - 3),
+  }
+}
+
+function nearestEdge(value, low, high, start, end) {
+  const distance = Math.min(value - low, high - value)
+  const threshold = Math.min(150, Math.max(24, (high - low) * 0.15))
+  if (distance > threshold) return null
+  return value - low < high - value ? start : end
 }
 
 export class UIController {
@@ -69,6 +96,10 @@ export class UIController {
           ? parsed.character : null,
         stageSize: Number.isFinite(parsed.stageSize) && parsed.stageSize > 0
           ? parsed.stageSize : 1600 * clamp(Number(parsed.mascotScale) || 1, 0.5, 1.6),
+        dock: parsed.dock ? {
+          x: ["left", "right"].includes(parsed.dock.x) ? parsed.dock.x : null,
+          y: ["top", "bottom"].includes(parsed.dock.y) ? parsed.dock.y : null,
+        } : null,
         position:
           parsed.position &&
           Number.isFinite(parsed.position.x) &&
@@ -101,6 +132,7 @@ export class UIController {
           character: this.state.character,
           position: this.state.position,
           stageSize: this.state.stageSize,
+          dock: this.state.dock,
           mascotScale: this.state.mascotScale,
           sequenceUrls: this.state.sequenceUrls,
         }),
@@ -180,84 +212,52 @@ export class UIController {
     }
   }
 
-  clampPosition(position, metrics = {}) {
-    if (!position) return null
-
-    const viewportWidth = metrics.viewportWidth ?? window.innerWidth
-    const viewportHeight = metrics.viewportHeight ?? window.innerHeight
-    const padding = metrics.padding ?? 16
-    const bottomPadding = metrics.bottomPadding ?? 88
-    const width = metrics.width ?? 0
-    const height = metrics.height ?? 0
-
+  clampPosition(position, metrics) {
+    const { minX, maxX, minY, maxY } = metrics
     return {
-      x: Math.round(
-        clamp(position.x, padding, Math.max(padding, viewportWidth - width - padding)),
-      ),
-      y: Math.round(
-        clamp(position.y, padding, Math.max(padding, viewportHeight - height - bottomPadding)),
-      ),
+      x: Math.round(clamp(position.x, minX, maxX)),
+      y: Math.round(clamp(position.y, minY, maxY)),
     }
   }
 
-  snapToEdge(metrics = {}) {
+  snapToEdge(metrics) {
     if (!this.state.position) return
-
-    const viewportWidth = metrics.viewportWidth ?? window.innerWidth
-    const viewportHeight = metrics.viewportHeight ?? window.innerHeight
-    const width = metrics.width ?? 420
-    const height = metrics.height ?? 420
-    const padding = metrics.padding ?? 12
-    const bottomPadding = metrics.bottomPadding ?? 12
-
-    const minX = padding
-    const maxX = Math.max(padding, viewportWidth - width - padding)
-    const maxY = Math.max(padding, viewportHeight - height - bottomPadding)
-
-    const distLeft = this.state.position.x - minX
-    const distRight = maxX - this.state.position.x
-    const distBottom = maxY - this.state.position.y
-
-    const SNAP_THRESHOLD = 150 // pixels
-
-    let newX = this.state.position.x
-    let newY = this.state.position.y
-
-    // Magnetic snap to left/right
-    if (distLeft < SNAP_THRESHOLD && distLeft < distRight) {
-      newX = minX
-    } else if (distRight < SNAP_THRESHOLD) {
-      newX = maxX
+    const { minX, maxX, minY, maxY } = metrics
+    const { x, y } = this.clampPosition(this.state.position, metrics)
+    this.state.dock = {
+      x: nearestEdge(x, minX, maxX, "left", "right"),
+      // At full height there is no vertical travel. Keep the last anchor for zooming out.
+      y: minY === maxY ? this.state.dock?.y ?? "bottom" : nearestEdge(y, minY, maxY, "top", "bottom"),
     }
-
-    // Magnetic snap to bottom
-    if (distBottom < SNAP_THRESHOLD) {
-      newY = maxY
-    }
-
-    if (newX !== this.state.position.x || newY !== this.state.position.y) {
-      this.state.position = { x: newX, y: newY }
-      this.persistPrefs()
-      this.emit()
-    }
+    this.ensurePosition(metrics, true)
   }
 
-  ensurePosition(metrics = {}) {
-    const {
-      width = 420, height = 420, padding = 12, bottomPadding = 12,
-      viewportWidth = window.innerWidth, viewportHeight = window.innerHeight,
-    } = metrics
-    // A resize event may arrive just before the desktop media query unmounts us.
-    if (viewportWidth < 768) return
+  ensurePosition(metrics, force = false) {
+    const { width, minX, maxX, minY, maxY, viewportWidth, viewportHeight } = metrics
+    // At the desktop breakpoint the scrollbar can leave fewer than 768 usable pixels.
+    if (viewportWidth < 768 && !window.matchMedia?.("(min-width: 768px)").matches) return
     const previous = this.state.position
-    const offset = ((this.state.stageSize ?? width) - width) / 2
-    const next = previous
-      ? { x: previous.x + offset, y: previous.y + offset }
-      : { x: viewportWidth - width - padding, y: viewportHeight - height - bottomPadding }
-    const clamped = this.clampPosition(next, { width, height, padding, bottomPadding, viewportWidth, viewportHeight })
-    if (previous?.x === clamped.x && previous.y === clamped.y && this.state.stageSize === width) return
+    const oldSize = this.state.stageSize ?? width
+    if (!this.state.dock) {
+      // Recover both previous square-canvas layouts once. Preserve free placement.
+      const inset = oldSize > 672 ? 50 : oldSize / 2 + 12 - Math.round(oldSize * 0.12)
+      const x = previous ? previous.x + oldSize / 2 : viewportWidth
+      const y = previous ? previous.y + oldSize / 2 : viewportHeight
+      this.state.dock = {
+        x: x <= inset + 1 ? "left" : x >= viewportWidth - inset - 1 ? "right" : null,
+        y: y <= inset + 1 ? "top" : y >= viewportHeight - inset - 1 ? "bottom" : null,
+      }
+      force = true
+    }
+    const dock = this.state.dock
+    const offset = (oldSize - width) / 2
+    const next = this.clampPosition({
+      x: dock.x === "left" ? minX : dock.x === "right" ? maxX : (previous?.x ?? maxX) + offset,
+      y: dock.y === "top" ? minY : dock.y === "bottom" ? maxY : (previous?.y ?? maxY) + offset,
+    }, metrics)
+    if (!force && previous?.x === next.x && previous.y === next.y && this.state.stageSize === width) return
     this.state.stageSize = width
-    this.state.position = clamped
+    this.state.position = next
     this.persistPrefs()
     this.emit()
   }
@@ -323,14 +323,20 @@ export class UIController {
     this.emit()
   }
 
-  openContextMenu(x, y) {
-    // Clamp menu position to viewport so it never renders off-screen
-    const menuW = 260
-    const menuH = 380
+  openContextMenu(x, y, metrics) {
+    const { viewportWidth, viewportHeight, width, fullBodyWidth } = metrics ??
+      stageMetrics(this.state.mascotScale, window.innerWidth, window.innerHeight)
+    const center = this.state.position ? this.state.position.x + width / 2 : x
+    // Reserve the full-size footprint. The slider must stay still under the pointer
+    // while zooming, even as a docked figure grows toward the middle of the page.
+    const inset = 4 + fullBodyWidth / 2
+    const fullCenter = clamp(center, inset, viewportWidth - inset)
+    const gap = fullBodyWidth / 2 + 16
+    const left = center > viewportWidth / 2 ? fullCenter - gap - MENU_WIDTH : fullCenter + gap
     this.state.contextMenuOpen = true
     this.state.contextMenuPosition = {
-      x: clamp(x, 4, window.innerWidth - menuW - 4),
-      y: clamp(y, 4, Math.max(4, window.innerHeight - menuH - 4)),
+      x: clamp(left, 8, Math.max(8, viewportWidth - MENU_WIDTH - 8)),
+      y: clamp(y, 8, Math.max(8, viewportHeight - MENU_MAX_HEIGHT - 8)),
     }
     this.emit()
   }

@@ -6,7 +6,7 @@ import AssetCacheManager from "./AssetCacheManager.js"
 import MascotEngine from "./MascotEngine.js"
 import { defaultAssetPatch, interactionAssets, readInteractions } from "./mascotConfig.js"
 import InteractionController from "./InteractionController.js"
-import UIController, { animationUrls, stageMetrics } from "./UIController.js"
+import UIController, { animationUrls, stageMetrics, STANDING_FILL, MENU_WIDTH } from "./UIController.js"
 
 function createUI(t, preferences = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] })
@@ -58,14 +58,136 @@ test("stage fits the display, migrates old positions once and ignores mobile siz
   const ui = createUI(t, { position: { x: -160, y: -440 } })
   const desktop = stageMetrics(1, 1280, 720)
   ui.ensurePosition(desktop)
-  assert.deepEqual(ui.getState().position, { x: 430, y: 150 })
+  const centered = { x: 640 - desktop.width / 2, y: 360 - desktop.height / 2 }
+  assert.deepEqual(ui.getState().position, centered)
   ui.ensurePosition(stageMetrics(1, 390, 844))
   const restored = new UIController()
   restored.ensurePosition(desktop)
-  assert.deepEqual(restored.getState().position, { x: 430, y: 150 })
+  assert.deepEqual(restored.getState().position, centered)
   restored.ensurePosition(stageMetrics(1.6, 1280, 500))
-  assert.equal(restored.getState().stageSize, 476)
-  assert.equal(restored.getState().position.x + 238, 640)
+  const { position, stageSize } = restored.getState()
+  assert.ok(Math.abs(position.x + stageSize / 2 - 640) <= 0.5)
+  assert.ok(stageSize > 500, "transparent canvas margins may extend behind the window")
+})
+
+test("full size frames the standing model from head to feet at different screen heights", () => {
+  for (const [width, height] of [[1280, 500], [1536, 730], [1920, 1080], [3840, 2160]]) {
+    const full = stageMetrics(1.6, width, height)
+    assert.ok(full.height * STANDING_FILL >= height * 0.97)
+    assert.ok(full.height * STANDING_FILL < height)
+    assert.equal(full.minY, full.maxY)
+    const feet = full.maxY + (full.height + full.bodyHeight) / 2
+    assert.ok(Math.abs(feet - (height - 3)) <= 1)
+    assert.ok(stageMetrics(1, width, height).bodyHeight < full.bodyHeight)
+  }
+})
+
+test("all corners snap to the figure, survive a reload and follow zoom and resize", t => {
+  const ui = createUI(t)
+  const metrics = stageMetrics(1, 1280, 720)
+  ui.ensurePosition(metrics)
+  for (const x of ["left", "right"]) {
+    for (const y of ["top", "bottom"]) {
+      const left = x === "left", top = y === "top"
+      ui.setPosition({
+        x: left ? metrics.minX + 55 : metrics.maxX - 55,
+        y: top ? metrics.minY + 20 : metrics.maxY - 20,
+      })
+      ui.snapToEdge(metrics)
+      const restored = new UIController()
+      assert.deepEqual(restored.getState().dock, { x, y })
+      for (const size of [metrics, stageMetrics(1.6, 1540, 900), stageMetrics(0.8, 1110, 610, 0.36)]) {
+        restored.ensurePosition(size)
+        const pos = restored.getState().position
+        assert.equal(pos.x, left ? size.minX : size.maxX)
+        assert.equal(pos.y, top ? size.minY : size.maxY)
+        const visibleSide = pos.x + size.width / 2 + (left ? -1 : 1) * size.bodyWidth / 2
+        assert.ok(Math.abs(visibleSide - (left ? 4 : size.viewportWidth - 4)) <= 1)
+        restored.openContextMenu(pos.x + size.width / 2, 700, size)
+        const menu = restored.getState().contextMenuPosition
+        assert.ok(left ? menu.x > visibleSide + size.bodyWidth : menu.x + MENU_WIDTH < visibleSide - size.bodyWidth)
+      }
+    }
+  }
+})
+
+test("zooming from minimum to full height leaves the open settings panel clear", t => {
+  const ui = createUI(t)
+  const small = stageMetrics(0.5, 944, 560)
+  ui.ensurePosition(small)
+  ui.openContextMenu(920, 520, small)
+  const before = ui.getState().contextMenuPosition
+  const full = stageMetrics(1.6, 944, 560)
+  ui.ensurePosition(full)
+  assert.deepEqual(ui.getState().contextMenuPosition, before)
+  assert.ok(before.x + MENU_WIDTH < full.viewportWidth - full.bodyWidth - 4)
+})
+
+test("the previous 672px bottom-right limit migrates and free dragging releases the dock", t => {
+  const ui = createUI(t, { position: { x: 677, y: 117 }, stageSize: 672, mascotScale: 1.6 })
+  const metrics = stageMetrics(1.6, 1280, 720)
+  ui.ensurePosition(metrics)
+  assert.deepEqual(ui.getState().dock, { x: "right", y: "bottom" })
+  const small = stageMetrics(1, 1280, 720)
+  ui.ensurePosition(small)
+  const center = { x: (small.maxX + small.minX) >> 1, y: (small.maxY + small.minY) >> 1 }
+  ui.setPosition(center)
+  ui.snapToEdge(small)
+  assert.deepEqual(ui.getState().dock, { x: null, y: null })
+  assert.deepEqual(new UIController().getState().position, center)
+})
+
+test("a quick drag consumes the final pointer position, captures only a mesh hit and releases on blur", t => {
+  const { ui, controller } = withInteractions(t, { sfxEnabled: false })
+  const metrics = stageMetrics(1, 1280, 720)
+  ui.ensurePosition(metrics)
+  let captured = null
+  controller.engine.canvas = {
+    getBoundingClientRect: () => ({ left: ui.state.position.x, top: ui.state.position.y }),
+    setPointerCapture: id => { captured = id },
+    hasPointerCapture: id => captured === id,
+    releasePointerCapture: () => { captured = null },
+  }
+  const send = (type, clientX, clientY) => window.dispatchEvent(Object.assign(
+    new Event(type, { cancelable: true }),
+    { pointerId: 7, pointerType: "mouse", button: 0, clientX, clientY },
+  ))
+  send("pointerdown", 99, 340)
+  assert.equal(captured, null)
+  send("pointerdown", 100, 340)
+  assert.equal(captured, 7)
+  send("pointerup", 100, 1)
+  assert.equal(captured, null)
+  assert.deepEqual(ui.getState().dock, { x: "right", y: "top" })
+  assert.equal(ui.getState().bubble.visible, false)
+  send("pointerdown", 100, 50)
+  send("pointermove", 80, 460)
+  assert.equal(ui.getState().isDragging, true)
+  window.dispatchEvent(new Event("blur"))
+  assert.equal(ui.getState().isDragging, false)
+  assert.equal(captured, null)
+  assert.deepEqual(ui.getState().dock, { x: "right", y: "bottom" })
+})
+
+test("camera framing centers an asymmetric mesh and leaves room for gestures", () => {
+  const engine = new MascotEngine({})
+  engine.setupScene()
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.6))
+  mesh.position.set(0.11, 0.89, 0)
+  engine.scene.add(mesh)
+  engine.interactiveObjects.push(mesh)
+  engine.frameStandingPose()
+  const projected = new THREE.Box3()
+  for (let i = 0; i < 4; i++) {
+    const point = mesh.getVertexPosition(i, new THREE.Vector3())
+    projected.expandByPoint(point.applyMatrix4(mesh.matrixWorld).project(engine.camera))
+  }
+  assert.ok(projected.getCenter(new THREE.Vector3()).setZ(0).length() < 1e-6)
+  assert.ok(Math.abs(projected.max.y - STANDING_FILL) < 1e-6)
+  assert.ok(engine.standingAspect > 0.25 && engine.standingAspect < 0.4)
+  mesh.geometry.dispose()
+  mesh.material.dispose()
+  engine.dispose()
 })
 
 test("minimizing clears transient interactions while preserving the choice", t => {
