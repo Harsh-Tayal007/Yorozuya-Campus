@@ -42,6 +42,7 @@ Open [http://localhost:5173](http://localhost:5173) or the URL Vite prints if th
 | `npm run build` | Emit the production SPA, manifest and generated service worker in `dist/`. |
 | `npm run preview` | Serve the built frontend locally, normally on port 4173. Vercel edge routing runs separately. |
 | `npm run lint` | Run ESLint across the repository. Existing errors cause a nonzero exit. |
+| `node --test src/lib/queryPersistence.test.js` | Check that reloading during a fetch restores completed results and excludes failed queries and forum data. |
 | `node --test workers/university-notices/index.test.js` | Run the notices fixtures. The captured-page case skips unless its environment variable is supplied. |
 | `npm audit` | Check one package lockfile. Repeat inside each Function directory. |
 

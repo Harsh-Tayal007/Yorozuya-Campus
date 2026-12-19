@@ -7,6 +7,7 @@ import { AppErrorBoundary } from "@/components/AppErrorBoundary"
 import { AuthProvider }            from "@/context/AuthContext"
 import { UIPrefsProvider }         from "@/context/UIPrefsContext"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { shouldPersistQuery } from "./lib/queryPersistence"
 import { Toaster }                 from "sonner"
 import { PushNotificationProvider } from "./context/PushNotificationContext"
 
@@ -52,13 +53,7 @@ function initPersister() {
           persister,
           maxAge: 1000 * 60 * 60,
           buster: import.meta.env.VITE_BUILD_TIME ?? "dev",
-          dehydrateOptions: {
-            shouldDehydrateQuery: (query) => {
-              const key = query.queryKey[0]
-              // Don't cache forum content - always fresh
-              return !["replies", "threads", "thread"].includes(key)
-            },
-          },
+          dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
         })
       })
     )
