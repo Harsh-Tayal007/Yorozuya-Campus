@@ -163,24 +163,15 @@
 
 /* ─── Minimized state ────────────────────────────────────────────────────────
 ────────────────────────────────────────────────────────────────────────────── */
-.mascot-shell.is-minimized .mascot-stage {
-  /* Override height-based collapse to avoid fighting dynamic var */
-  max-height: 0 !important;
-  height: 0 !important;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(10px) scale(0.96);
-  overflow: hidden;
-  transition:
-    max-height 240ms ease,
-    height 240ms ease,
-    opacity 220ms ease,
-    transform 220ms ease;
+.mascot-status-card button {
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 4px;
 }
 
-/* ─── Launcher (when closed) ─────────────────────────────────────────────────
-────────────────────────────────────────────────────────────────────────────── */
 .mascot-launcher {
+  right: 16px;
+  bottom: 24px;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -257,6 +248,7 @@
   margin-right: 30px;
   width: max-content;
   max-width: 260px;
+  overflow-wrap: anywhere;
   background: var(--mascot-bubble-bg);
   color: var(--mascot-bubble-fg);
   padding: 12px 18px;

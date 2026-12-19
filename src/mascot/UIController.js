@@ -1,13 +1,9 @@
 const STORAGE_KEY = "uz_mascot_prefs_v1"
 
 const DEFAULT_STATE = {
-  isClosed: false,
   isMinimized: false,
   isDragging: false,
   isHovered: false,
-  isLoading: true,
-  isReady: false,
-  error: "",
   position: null,
   bubble: {
     message: "",
@@ -16,13 +12,29 @@ const DEFAULT_STATE = {
   mascotVisible: true,
   sfxEnabled: true,
   sfxVolume: 1.0,
-  character: "/mascot/assistant.vrm",
+  character: null,
+  sequenceUrls: [],
+  stageSize: null,
   mascotScale: 1.0,
   contextMenuOpen: false,
   contextMenuPosition: { x: 0, y: 0 },
 }
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
+
+export function animationUrls(value) {
+  if (typeof value === "string") {
+    try { value = JSON.parse(value) } catch { return [] }
+  }
+  return Array.isArray(value) ? value.filter(url => typeof url === "string" && url.trim()) : []
+}
+
+export function stageMetrics(scale, viewportWidth, viewportHeight) {
+  const size = Math.max(1, Math.min(Math.round(420 * scale), viewportWidth - 24, viewportHeight - 24))
+  // The fitted model fills about 70% of the transparent, square canvas.
+  const padding = 12 - Math.round(size * 0.12)
+  return { width: size, height: size, padding, bottomPadding: padding, viewportWidth, viewportHeight }
+}
 
 export class UIController {
   constructor(options = {}) {
@@ -32,12 +44,6 @@ export class UIController {
     this.state = {
       ...DEFAULT_STATE,
       ...this.loadStoredPrefs(),
-      // Always reset volatile runtime state regardless of stored prefs
-      isDragging: false,
-      isHovered: false,
-      isLoading: true,
-      isReady: false,
-      error: "",
       bubble: { ...DEFAULT_STATE.bubble },
       contextMenuOpen: false,
       contextMenuPosition: { x: 0, y: 0 },
@@ -53,17 +59,16 @@ export class UIController {
 
       const parsed = JSON.parse(raw)
       return {
-        isClosed: Boolean(parsed.isClosed),
         isMinimized: Boolean(parsed.isMinimized),
         mascotVisible: parsed.mascotVisible !== false,
         sfxEnabled: parsed.sfxEnabled !== false,
         sfxVolume: typeof parsed.sfxVolume === "number" ? clamp(parsed.sfxVolume, 0, 1) : 1.0,
-        character:
-          typeof parsed.character === "string"
-            ? parsed.character === "assistant.vrm"
-              ? "/mascot/assistant.vrm"
-              : parsed.character
-            : "/mascot/assistant.vrm",
+        // Older builds wrote the bundled placeholder even when no character was chosen.
+        character: typeof parsed.character === "string" && parsed.character.trim() &&
+          !["assistant.vrm", "/mascot/assistant.vrm"].includes(parsed.character)
+          ? parsed.character : null,
+        stageSize: Number.isFinite(parsed.stageSize) && parsed.stageSize > 0
+          ? parsed.stageSize : 1600 * clamp(Number(parsed.mascotScale) || 1, 0.5, 1.6),
         position:
           parsed.position &&
           Number.isFinite(parsed.position.x) &&
@@ -74,7 +79,7 @@ export class UIController {
           typeof parsed.mascotScale === "number"
             ? clamp(parsed.mascotScale, 0.5, 1.6)
             : 1.0,
-        sequenceUrls: Array.isArray(parsed.sequenceUrls) ? parsed.sequenceUrls : [],
+        sequenceUrls: animationUrls(parsed.sequenceUrls),
       }
     } catch {
       return {}
@@ -89,13 +94,13 @@ export class UIController {
       window.localStorage.setItem(
         this.storageKey,
         JSON.stringify({
-          isClosed: this.state.isClosed,
           isMinimized: this.state.isMinimized,
           mascotVisible: this.state.mascotVisible,
           sfxEnabled: this.state.sfxEnabled,
           sfxVolume: this.state.sfxVolume,
           character: this.state.character,
           position: this.state.position,
+          stageSize: this.state.stageSize,
           mascotScale: this.state.mascotScale,
           sequenceUrls: this.state.sequenceUrls,
         }),
@@ -116,9 +121,6 @@ export class UIController {
   emit() {
     const nextState = this.snapshot()
     this.listeners.forEach((listener) => listener(nextState))
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("mascot-state-sync"))
-    }
   }
 
   getState() {
@@ -129,29 +131,6 @@ export class UIController {
     this.listeners.add(listener)
     listener(this.snapshot())
     return () => this.listeners.delete(listener)
-  }
-
-  setLoading(isLoading) {
-    this.state.isLoading = Boolean(isLoading)
-    this.emit()
-  }
-
-  setReady(isReady) {
-    this.state.isReady = Boolean(isReady)
-    if (isReady) {
-      this.state.isLoading = false
-      this.state.error = ""
-    }
-    this.emit()
-  }
-
-  setError(error) {
-    this.state.error = error ?? ""
-    if (error) {
-      this.state.isLoading = false
-      this.state.isReady = false
-    }
-    this.emit()
   }
 
   setHovered(isHovered) {
@@ -166,26 +145,7 @@ export class UIController {
 
   setMinimized(isMinimized) {
     this.state.isMinimized = Boolean(isMinimized)
-    if (isMinimized) this.hideBubble()
-    this.persistPrefs()
-    this.emit()
-  }
-
-  toggleMinimized() {
-    this.setMinimized(!this.state.isMinimized)
-  }
-
-  setClosed(isClosed) {
-    this.state.isClosed = Boolean(isClosed)
-    this.state.isDragging = false
-    if (isClosed) this.hideBubble()
-    this.persistPrefs()
-    this.emit()
-  }
-
-  reopen() {
-    this.state.isClosed = false
-    this.state.isMinimized = false
+    if (isMinimized) this.resetInteractions()
     this.persistPrefs()
     this.emit()
   }
@@ -200,7 +160,7 @@ export class UIController {
 
   speak(message, options = {}) {
     const trimmed = String(message ?? "").trim()
-    if (!trimmed || this.state.isClosed) return
+    if (!trimmed) return
 
     const duration = options.duration ?? 2800
 
@@ -245,10 +205,10 @@ export class UIController {
 
     const viewportWidth = metrics.viewportWidth ?? window.innerWidth
     const viewportHeight = metrics.viewportHeight ?? window.innerHeight
-    const width = metrics.width ?? 1600
-    const height = metrics.height ?? 1600
-    const padding = metrics.padding ?? -(width / 2) + 50
-    const bottomPadding = metrics.bottomPadding ?? -(height / 2) + 50
+    const width = metrics.width ?? 420
+    const height = metrics.height ?? 420
+    const padding = metrics.padding ?? 12
+    const bottomPadding = metrics.bottomPadding ?? 12
 
     const minX = padding
     const maxX = Math.max(padding, viewportWidth - width - padding)
@@ -283,34 +243,21 @@ export class UIController {
   }
 
   ensurePosition(metrics = {}) {
-    if (this.state.position) {
-      const clamped = this.clampPosition(this.state.position, metrics)
-      if (
-        clamped.x !== this.state.position.x ||
-        clamped.y !== this.state.position.y
-      ) {
-        this.state.position = clamped
-        this.persistPrefs()
-        this.emit()
-      }
-      return
-    }
-
-    const viewportWidth = metrics.viewportWidth ?? window.innerWidth
-    const viewportHeight = metrics.viewportHeight ?? window.innerHeight
-    const padding = metrics.padding ?? 16
-    const bottomPadding = metrics.bottomPadding ?? 88
-    const width = metrics.width ?? 300
-    const height = metrics.height ?? 480
-
-    this.state.position = this.clampPosition(
-      {
-        x: viewportWidth - width - padding,
-        y: viewportHeight - height - bottomPadding,
-      },
-      metrics,
-    )
-
+    const {
+      width = 420, height = 420, padding = 12, bottomPadding = 12,
+      viewportWidth = window.innerWidth, viewportHeight = window.innerHeight,
+    } = metrics
+    // A resize event may arrive just before the desktop media query unmounts us.
+    if (viewportWidth < 768) return
+    const previous = this.state.position
+    const offset = ((this.state.stageSize ?? width) - width) / 2
+    const next = previous
+      ? { x: previous.x + offset, y: previous.y + offset }
+      : { x: viewportWidth - width - padding, y: viewportHeight - height - bottomPadding }
+    const clamped = this.clampPosition(next, { width, height, padding, bottomPadding, viewportWidth, viewportHeight })
+    if (previous?.x === clamped.x && previous.y === clamped.y && this.state.stageSize === width) return
+    this.state.stageSize = width
+    this.state.position = clamped
     this.persistPrefs()
     this.emit()
   }
@@ -338,12 +285,9 @@ export class UIController {
 
   setMascotVisible(visible) {
     this.state.mascotVisible = Boolean(visible)
+    if (!visible) this.resetInteractions()
     this.persistPrefs()
     this.emit()
-  }
-
-  toggleMascotVisible() {
-    this.setMascotVisible(!this.state.mascotVisible)
   }
 
   setSfxEnabled(enabled) {
@@ -358,8 +302,22 @@ export class UIController {
     this.emit()
   }
 
+  resetInteractions() {
+    this.hideBubble()
+    this.state.contextMenuOpen = false
+    this.state.isHovered = false
+    this.state.isDragging = false
+  }
+
+  setSequenceUrls(urls) {
+    this.state.sequenceUrls = animationUrls(urls)
+    this.persistPrefs()
+    this.emit()
+  }
+
   setCharacter(filename) {
-    if (typeof filename !== "string" || !filename) return
+    if (filename !== null && (typeof filename !== "string" || !filename.trim())) return
+    this.resetInteractions()
     this.state.character = filename
     this.persistPrefs()
     this.emit()
@@ -368,11 +326,11 @@ export class UIController {
   openContextMenu(x, y) {
     // Clamp menu position to viewport so it never renders off-screen
     const menuW = 260
-    const menuH = 320
+    const menuH = 380
     this.state.contextMenuOpen = true
     this.state.contextMenuPosition = {
       x: clamp(x, 4, window.innerWidth - menuW - 4),
-      y: clamp(y, 4, window.innerHeight - menuH - 4),
+      y: clamp(y, 4, Math.max(4, window.innerHeight - menuH - 4)),
     }
     this.emit()
   }

@@ -1,4 +1,5 @@
 import AssetCacheManager from "./AssetCacheManager.js"
+import { readInteractions } from "./mascotConfig.js"
 
 const CLICK_DISTANCE_MOUSE = 8   // slightly tighter — reduces accidental drags
 const CLICK_DISTANCE_TOUCH = 16
@@ -9,8 +10,6 @@ const GOODBYE_ANIM_DURATION = 2600
 
 export class InteractionController {
   constructor(options) {
-    this.shell = options.shell
-    this.stage = options.stage
     this.engine = options.engine
     this.uiController = options.uiController
     this.getShellMetrics = options.getShellMetrics
@@ -20,8 +19,16 @@ export class InteractionController {
     this.dragSession = null
     this.tapCount = 0
     this.lastHoverSpeechAt = 0
-    this._goodbyeTimer = null
-    this._currentAudio = null
+    this.goodbye = null
+    this.playback = null
+    this.unsubscribe = this.uiController.subscribe(({ sfxEnabled, sfxVolume }) => {
+      if (!this.playback) return
+      if (!sfxEnabled || !sfxVolume) {
+        this._stopPlayback()
+        this.uiController.hideBubble()
+        this.uiController.emit()
+      } else if (this.playback.audio) this.playback.audio.volume = sfxVolume
+    })
 
     // Bind all handlers once so removeEventListener works correctly
     this._onWindowPointerDown = this._onWindowPointerDown.bind(this)
@@ -30,7 +37,7 @@ export class InteractionController {
     this._onWindowPointerCancel = this._onWindowPointerCancel.bind(this)
     this._onContextMenu = this._onContextMenu.bind(this)
     this._onWheel = this._onWheel.bind(this)
-    this._onHideRequest = this._onHideRequest.bind(this)
+    this._onClick = this._onClick.bind(this)
     this._onTestInteraction = this._onTestInteraction.bind(this)
 
     // Use capture phase to intercept events before the underlying DOM gets them
@@ -40,7 +47,8 @@ export class InteractionController {
     window.addEventListener("pointercancel", this._onWindowPointerCancel, { capture: true })
     window.addEventListener("contextmenu", this._onContextMenu, { capture: true })
     window.addEventListener("wheel", this._onWheel, { capture: true, passive: false })
-    window.addEventListener("mascot-hide-request", this._onHideRequest)
+    window.addEventListener("click", this._onClick, true)
+    window.addEventListener("blur", this._onWindowPointerCancel)
     window.addEventListener("mascot-test-interaction", this._onTestInteraction)
   }
 
@@ -51,21 +59,27 @@ export class InteractionController {
     window.removeEventListener("pointercancel", this._onWindowPointerCancel, { capture: true })
     window.removeEventListener("contextmenu", this._onContextMenu, { capture: true })
     window.removeEventListener("wheel", this._onWheel, { capture: true })
-    window.removeEventListener("mascot-hide-request", this._onHideRequest)
+    window.removeEventListener("click", this._onClick, true)
+    window.removeEventListener("blur", this._onWindowPointerCancel)
     window.removeEventListener("mascot-test-interaction", this._onTestInteraction)
 
-    if (this._goodbyeTimer) { clearTimeout(this._goodbyeTimer); this._goodbyeTimer = null }
-    if (this._currentAudio) {
-      this._currentAudio.pause()
-      this._currentAudio = null
-    }
-
-    // Reset any lingering state
-    this.engine?.setHover(false)
-    this.uiController?.setHovered(false)
-    this.uiController?.setDragging(false)
+    this.unsubscribe()
+    this._stopPlayback()
+    this._finishGoodbye()
+    this.uiController.resetInteractions()
+    this.uiController.emit()
     this.dragSession = null
-    this.hovered = false
+  }
+
+  _onClick(event) {
+    // Preventing pointerdown alone does not suppress a link's click in browsers.
+    // Never intercept keyboard clicks or the next unrelated pointer transaction.
+    const up = this.consumedPointer
+    this.consumedPointer = null
+    if (!up || event.detail === 0 || Math.abs(event.clientX - up.x) > 1 ||
+        Math.abs(event.clientY - up.y) > 1) return
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   _getTapReply() {
@@ -77,14 +91,14 @@ export class InteractionController {
 
   _maybeSpeakHover() {
     const now = Date.now()
-    if (now - this.lastHoverSpeechAt < HOVER_SPEECH_COOLDOWN) return
+    if (this.goodbye || this.playback || now - this.lastHoverSpeechAt < HOVER_SPEECH_COOLDOWN) return
     this.lastHoverSpeechAt = now
     this.uiController.speak("Need help?", { duration: 2200 })
   }
 
   _onWindowPointerDown(event) {
-    // Only primary button on mouse; any touch
-    if (event.pointerType === "mouse" && event.button !== 0) return
+    this.consumedPointer = null
+    if (event.button !== 0 || event.isPrimary === false || this.dragSession) return
     const state = this.uiController.getState()
     if (state.contextMenuOpen) return
 
@@ -94,8 +108,6 @@ export class InteractionController {
 
     // HIT! We intercept this event so underlying website isn't clicked.
     event.stopPropagation()
-    // event.preventDefault() // Optional, but can interfere with touch scrolling if not careful.
-    // Actually we want to prevent default to stop scrolling if touching mascot.
     if (event.cancelable) event.preventDefault()
 
     const origin = state.position ?? { x: window.innerWidth - 300, y: window.innerHeight - 300 }
@@ -169,6 +181,7 @@ export class InteractionController {
     event.stopPropagation()
     if (event.cancelable) event.preventDefault()
 
+    this.consumedPointer = { x: event.clientX, y: event.clientY }
     const { dragging, pointerType } = this.dragSession
     this.dragSession = null
     this.uiController.setDragging(false)
@@ -186,11 +199,13 @@ export class InteractionController {
       return
     }
 
+    if (this.goodbye) return
     // Tap/click interaction
     const isTouch = pointerType === "touch"
     const zone = this.engine.hitTest(event.clientX, event.clientY)
     const isHit = zone !== null
 
+    this.hovered = isHit
     this.engine.setHover(isHit)
     this.uiController.setHovered(isHit)
 
@@ -207,79 +222,70 @@ export class InteractionController {
     this._playZoneAnimation(zone)
   }
 
-  /**
-   * Stops any currently playing audio/TTS, then plays the new audio (if provided)
-   * or uses browser TTS as a fallback if SFX is enabled.
-   */
-  _playAudioOrTTS(audioUrl, text, onEnd = null) {
-    // 1. Stop previous
-    if (this._currentOnEnd) {
-      this._currentOnEnd()
-      this._currentOnEnd = null
+  _stopPlayback() {
+    const current = this.playback
+    if (!current) return
+    this.playback = null
+    clearTimeout(current.timer)
+    if (current.audio) {
+      current.audio.onended = current.audio.onerror = null
+      current.audio.pause()
     }
-    if (this._currentAudio) {
-      this._currentAudio.pause()
-      this._currentAudio = null
+    if (current.objectUrl) URL.revokeObjectURL(current.objectUrl)
+    if (current.speech) {
+      current.speech.onend = current.speech.onerror = null
+      if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel()
     }
-    window.speechSynthesis.cancel()
+    if (this.goodbye?.animationDone) this._finishGoodbye()
+  }
 
-    const state = this.uiController.getState()
-    const willPlayAudio = state.sfxEnabled && (audioUrl || text)
+  async _playAudioOrTTS(audioUrl, text) {
+    this._stopPlayback()
+    const { sfxEnabled, sfxVolume } = this.uiController.getState()
+    if (text) this.uiController.speak(text, { duration: 2400 })
+    if (!sfxEnabled || !sfxVolume) return
 
-    // 2. Display text
-    if (text) {
-      // If we are about to play audio, we tell speak() not to auto-hide (duration: 0)
-      this.uiController.speak(text, { duration: willPlayAudio ? 0 : 2400 })
-    }
-
-    // 3. Play sound if SFX is enabled
-    if (!state.sfxEnabled) {
-      if (onEnd) setTimeout(onEnd, 2400)
-      return
-    }
-
-    const hideBubbleNow = () => {
+    const current = {}
+    this.playback = current
+    const finish = () => {
+      if (this.playback !== current) return
+      this._stopPlayback()
       this.uiController.hideBubble()
       this.uiController.emit()
-      
-      const callback = this._currentOnEnd
-      this._currentOnEnd = null
-      
-      if (callback) {
-        // Wait for the 250ms CSS fade-out animation to finish before invoking onEnd
-        setTimeout(callback, 260)
-      }
     }
-    this._currentOnEnd = onEnd
-
-    if (audioUrl) {
-      // Play specific file immediately using browser's HTTP cache
-      this._currentAudio = new Audio(audioUrl)
-      this._currentAudio.volume = state.sfxVolume ?? 1.0
-
-      this._currentAudio.addEventListener("ended", hideBubbleNow)
-      this._currentAudio.addEventListener("error", () => {
-        setTimeout(hideBubbleNow, 2400)
-      })
-
-      this._currentAudio.play().catch(e => {
-        console.warn("Mascot audio play blocked:", e)
-        setTimeout(hideBubbleNow, 2400)
-      })
-      
-      // Asynchronously ensure it's cached so it appears in DashboardSettings
-      AssetCacheManager.getOrDownload(audioUrl, "Voice/SFX", "audio").catch(() => {})
-    } else if (text) {
-      // Fallback to TTS
-      const utterance = new SpeechSynthesisUtterance(text)
-      utterance.rate = 1.1
-      utterance.pitch = 1.2 // slightly higher pitch for anime feel
-      utterance.volume = state.sfxVolume ?? 1.0
-      
-      utterance.onend = hideBubbleNow
-      utterance.onerror = () => setTimeout(hideBubbleNow, 2400)
-
-      window.speechSynthesis.speak(utterance)
+    const fallback = () => {
+      if (this.playback !== current) return
+      this._stopPlayback()
+      if (text) this.uiController.speak(text, { duration: 2400 })
+    }
+    // Some browsers never send an end event for blocked playback.
+    current.timer = setTimeout(finish, 10000)
+    try {
+      if (audioUrl) {
+        const blob = await AssetCacheManager.getOrDownload(audioUrl, "Voice/SFX", "audio")
+        if (this.playback !== current) return
+        current.objectUrl = URL.createObjectURL(blob)
+        const audio = new Audio(current.objectUrl)
+        current.audio = audio
+        audio.volume = this.uiController.getState().sfxVolume
+        audio.onended = finish
+        audio.onerror = fallback
+        await audio.play()
+      } else if (text && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        const speech = new window.SpeechSynthesisUtterance(text)
+        current.speech = speech
+        speech.rate = 1.1
+        speech.pitch = 1.2
+        speech.volume = sfxVolume
+        speech.onend = finish
+        speech.onerror = fallback
+        window.speechSynthesis.speak(speech)
+      } else {
+        this._stopPlayback()
+      }
+      if (text && this.playback === current) this.uiController.speak(text, { duration: 0 })
+    } catch {
+      fallback()
     }
   }
 
@@ -287,6 +293,8 @@ export class InteractionController {
    * Tests an interaction from the Admin UI directly
    */
   _onTestInteraction(e) {
+    if (this.goodbye) return
+    e.preventDefault()
     const { animation, audio, text } = e.detail || {}
     if (animation) {
       window.dispatchEvent(new CustomEvent("mascot-play-vrma", { detail: { url: animation } }))
@@ -315,26 +323,13 @@ export class InteractionController {
       crotch: "H-HOW DARE YOU!",
       legs:   "Woah!",
       welcome: "Hello! Need any help?",
+      hide: "Goodbye! See you soon!",
     }
 
-    let url = config[`interaction_${zone}`]
-    let audio = null
-    let text = legacySpeechMap[zone] ?? this._getTapReply()
-
-    // Try parsing the new JSON structure
-    if (config.interaction_config) {
-      try {
-        const parsed = JSON.parse(config.interaction_config)
-        const zoneData = parsed[zone]
-        if (zoneData) {
-          url = zoneData.animation
-          audio = zoneData.audio
-          text = zoneData.text || text // Keep fallback text if none in JSON
-        }
-      } catch (e) {
-        console.error("Failed to parse interaction_config JSON", e)
-      }
-    }
+    const data = readInteractions(config.interaction_config)[zone]
+    const url = data?.animation ?? config[`interaction_${zone}`]
+    const audio = data?.audio
+    const text = data?.text || legacySpeechMap[zone] || this._getTapReply()
 
     this._playAudioOrTTS(audio, text)
 
@@ -345,67 +340,31 @@ export class InteractionController {
     }
   }
 
-  /**
-   * Handles mascot-hide-request events dispatched by MascotRoot.
-   * Plays the goodbye animation then dispatches mascot-hide-confirm after a delay.
-   */
-  _onHideRequest = (e) => {
-    const isPermanent = e?.detail?.permanent || false
-    const config = this.getInteractionConfig()
-    let hideUrl = config.interaction_hide
-    let audio = null
-    let text = "Goodbye! See you soon!"
-
-    if (config.interaction_config) {
-      try {
-        const parsed = JSON.parse(config.interaction_config)
-        if (parsed.hide) {
-          hideUrl = parsed.hide.animation
-          audio = parsed.hide.audio
-          text = parsed.hide.text || text
-        }
-      } catch {}
+  sayGoodbye(finish, permanent = false) {
+    if (this.goodbye) {
+      // A permanent disable from Settings can supersede a shortcut hide.
+      if (permanent) this.goodbye.finish = finish
+      return
     }
+    this.goodbye = { finish, animationDone: false }
+    this.goodbye.timer = setTimeout(() => {
+      this.goodbye.animationDone = true
+      if (!this.playback) this._finishGoodbye()
+    }, GOODBYE_ANIM_DURATION)
+    this._playZoneAnimation("hide")
+  }
 
-    let audioFinished = false
-    let animFinished = false
-
-    const maybeConfirmHide = () => {
-      if (audioFinished && animFinished) {
-        if (this._goodbyeTimer) { clearTimeout(this._goodbyeTimer); this._goodbyeTimer = null }
-        window.dispatchEvent(new CustomEvent("mascot-hide-confirm", { detail: { permanent: isPermanent } }))
-      }
-    }
-
-    const onAudioEnd = () => {
-      audioFinished = true
-      maybeConfirmHide()
-    }
-
-    this._playAudioOrTTS(audio, text, onAudioEnd)
-
-    if (hideUrl) {
-      window.dispatchEvent(new CustomEvent("mascot-play-vrma", { detail: { url: hideUrl } }))
-    } else {
-      this.engine.triggerReaction("wave")
-    }
-
-    // Wait for the 2600ms waving animation to finish
-    setTimeout(() => {
-      animFinished = true
-      maybeConfirmHide()
-    }, 2600)
-
-    // Safety fallback: if audio fails to report end, force confirm after 10s
-    this._goodbyeTimer = setTimeout(() => {
-      audioFinished = true
-      animFinished = true
-      maybeConfirmHide()
-    }, 10000)
+  _finishGoodbye() {
+    if (!this.goodbye) return
+    clearTimeout(this.goodbye.timer)
+    const { finish } = this.goodbye
+    this.goodbye = null
+    finish()
   }
 
   _onWindowPointerCancel(event) {
-    if (this.dragSession?.pointerId === event.pointerId) {
+    this.consumedPointer = null
+    if (event.type === "blur" || this.dragSession?.pointerId === event.pointerId) {
       this.dragSession = null
       this.uiController.setDragging(false)
     }
@@ -416,15 +375,16 @@ export class InteractionController {
   }
 
   _onContextMenu(event) {
-    if (!this.hovered) return
+    if (this.uiController.getState().contextMenuOpen || this.dragSession || this.goodbye) return
+    if (!this.engine.hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
     event.stopPropagation()
     this.uiController.openContextMenu(event.clientX, event.clientY)
   }
 
   _onWheel(event) {
-    if (!this.hovered) return
-    if (this.uiController.getState().contextMenuOpen) return
+    if (event.ctrlKey || !event.deltaY || this.uiController.getState().contextMenuOpen) return
+    if (!this.engine.hitTest(event.clientX, event.clientY)) return
     event.preventDefault()
     event.stopPropagation()
     const delta = event.deltaY > 0 ? -0.05 : 0.05

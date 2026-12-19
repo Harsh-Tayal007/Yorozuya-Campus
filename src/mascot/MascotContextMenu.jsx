@@ -1,17 +1,15 @@
 import { useState, useEffect, useRef } from "react"
-import { motion, AnimatePresence } from "framer-motion"
-import { useQuery } from "@tanstack/react-query"
-import { databases, Query } from "@/lib/appwrite"
-import { DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID } from "@/config/appwrite"
+import { motion as Motion, AnimatePresence } from "framer-motion"
 import { X, Volume2, VolumeX, Maximize, FileBox, User, Download, Check, Settings } from "lucide-react"
 import { toast } from "sonner"
 import AssetCacheManager from "./AssetCacheManager"
+import { interactionAssets } from "./mascotConfig"
 
 // Estimated max menu dimensions — used for viewport clamping in UIController.openContextMenu
 const MENU_W = 256
 const MENU_MAX_H = 380
 
-export default function MascotContextMenu({ uiState, uiController, adminDefaults }) {
+export default function MascotContextMenu({ uiState, uiController, adminDefaults, assets, forceDefaults }) {
   const [activeTab, setActiveTab] = useState("main")
   const menuRef = useRef(null)
   const [cachedAssets, setCachedAssets] = useState(new Map())
@@ -37,94 +35,65 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
     loadCache()
   }, [])
 
-  // Fetch assets from Appwrite
-  const { data: assets } = useQuery({
-    queryKey: ["mascot-assets"],
-    queryFn: async () => {
-      try {
-        const res = await databases.listDocuments(DATABASE_ID, MASCOT_ASSETS_COLLECTION_ID, [Query.limit(100)])
-        return res.documents
-      } catch (err) {
-        console.error("Failed to fetch mascot assets:", err)
-        return []
-      }
-    },
-    staleTime: 0,
-  })
-
   const characters = assets?.filter((a) => a.type === "character") ?? []
   const allAnimations = assets?.filter((a) => a.type === "animation") ?? []
 
   // Auto-hide any animation that is currently assigned to an interaction zone
   const currentAsset = assets?.find(a => a.fileUrl === uiState.character)
   
-  let configStr = currentAsset?.interaction_config || adminDefaults?.interaction_config || "{}"
-  let parsedConfig = {}
-  try {
-    parsedConfig = JSON.parse(configStr)
-  } catch {}
-
-  const interactionUrls = new Set([
-    ...Object.values(parsedConfig).map(v => v.animation),
-    ...["interaction_head", "interaction_chest", "interaction_belly", "interaction_crotch", "interaction_legs", "interaction_hide"]
-      .map(k => adminDefaults?.[k])
-  ].filter(Boolean))
-
+  const interactionUrls = interactionAssets({
+    ...adminDefaults,
+    interaction_config: currentAsset?.interaction_config || adminDefaults.interaction_config,
+  }, [])
   const animations = allAnimations.filter(a => !interactionUrls.has(a.fileUrl))
 
-  // Fetch remote sizes for assets that aren't cached
-  useEffect(() => {
-    if (!assets || assets.length === 0) return
-    const fetchSizes = async () => {
-      let updated = false
-      const newSizes = new Map(remoteSizes)
-      
-      const promises = assets.map(async (asset) => {
-        if (cachedAssets.has(asset.fileUrl) || newSizes.has(asset.fileUrl)) return
-        try {
-          const controller = new AbortController()
-          const res = await fetch(asset.fileUrl, { signal: controller.signal })
-          const len = res.headers.get("content-length")
-          if (len && parseInt(len, 10) > 1000) {
-            newSizes.set(asset.fileUrl, parseInt(len, 10))
-            updated = true
-          }
-          controller.abort()
-        } catch {
-          // ignore network errors
-        }
-      })
-      
-      await Promise.all(promises)
-      if (updated) setRemoteSizes(new Map(newSizes))
-    }
-    fetchSizes()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assets, cachedAssets])
+  // The storage Worker serves GET but not HEAD. Probe only a focused
+  // item and cancel its body as soon as the response headers arrive.
+  const probe = useRef(null)
+  const showSize = async (url) => {
+    probe.current?.abort()
+    if (cachedAssets.has(url) || remoteSizes.has(url)) return
+    const controller = new AbortController()
+    probe.current = controller
+    try {
+      const response = await fetch(url, { signal: controller.signal })
+      const size = Number(response.headers.get("content-length"))
+      if (response.ok && size && !controller.signal.aborted) {
+        setRemoteSizes(previous => new Map(previous).set(url, size))
+      }
+    } catch { /* Size is optional. */ }
+    finally { controller.abort() }
+  }
+
+  const selection = useRef(0)
+  useEffect(() => () => {
+    probe.current?.abort()
+    selection.current++
+  }, [])
 
   const handleItemClick = async (asset, type) => {
-    const isCached = cachedAssets.has(asset.fileUrl)
-    
-    if (!isCached) {
+    const request = ++selection.current
+    if (!cachedAssets.has(asset.fileUrl)) {
       setDownloadingUrls(prev => new Set([...prev, asset.fileUrl]))
-      toast.info(`Downloading ${type}...`)
-      
-      await AssetCacheManager.getOrDownload(asset.fileUrl, asset.name, type)
-      
-      setDownloadingUrls(prev => {
-        const next = new Set(prev)
-        next.delete(asset.fileUrl)
-        return next
-      })
-      await loadCache()
+      try {
+        await AssetCacheManager.getOrDownload(asset.fileUrl, asset.name, type)
+        await loadCache()
+      } catch {
+        if (request === selection.current) toast.error("Could not download this " + type)
+        return
+      } finally {
+        setDownloadingUrls(prev => {
+          const next = new Set(prev)
+          next.delete(asset.fileUrl)
+          return next
+        })
+      }
     }
-
+    if (request !== selection.current) return
     if (type === "character") {
       uiController.setCharacter(asset.fileUrl)
     } else {
-      window.dispatchEvent(
-        new CustomEvent("mascot-play-vrma", { detail: { url: asset.fileUrl } })
-      )
+      window.dispatchEvent(new CustomEvent("mascot-play-vrma", { detail: { url: asset.fileUrl } }))
     }
   }
 
@@ -137,14 +106,6 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [uiState.contextMenuOpen, uiController])
-
-  // Reset to main tab when menu re-opens
-  useEffect(() => {
-    if (uiState.contextMenuOpen) {
-      setActiveTab("main")
-      loadCache() // refresh cache status on open
-    }
-  }, [uiState.contextMenuOpen])
 
   const handleSfxToggle = () => {
     uiController.setSfxEnabled(!uiState.sfxEnabled)
@@ -199,7 +160,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
       }}
     >
       <AnimatePresence>
-        <motion.div
+        <Motion.div
           ref={menuRef}
           key="mascot-context-menu"
           initial={{ opacity: 0, scale: 0.94, y: -4 }}
@@ -212,7 +173,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
             left: x,
             top: y,
             width: MENU_W,
-            maxHeight: MENU_MAX_H,
+            maxHeight: "min(" + MENU_MAX_H + "px, calc(100vh - 8px))",
           }}
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -301,8 +262,14 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
 
                 <div className="h-px bg-border/40 my-0.5" />
 
+                <button onClick={() => uiController.setMinimized(true)}
+                  className="p-2.5 rounded-lg hover:bg-muted/30 text-sm text-left font-medium">
+                  Minimize companion
+                </button>
+
                 {/* Characters nav */}
                 <button
+                  disabled={forceDefaults}
                   onClick={() => setActiveTab("characters")}
                   className="p-2.5 rounded-lg hover:bg-muted/30 transition-colors flex items-center justify-between text-sm font-medium text-left"
                 >
@@ -352,6 +319,8 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
                       return (
                         <button
                           key={char.$id}
+                          onMouseEnter={() => showSize(char.fileUrl)}
+                          onFocus={() => showSize(char.fileUrl)}
                           disabled={isDownloading}
                           onClick={() => handleItemClick(char, "character")}
                           className={`w-full p-2 text-sm text-left rounded-lg transition-colors flex items-center justify-between group ${
@@ -414,6 +383,8 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
                       return (
                         <button
                           key={anim.$id}
+                          onMouseEnter={() => showSize(anim.fileUrl)}
+                          onFocus={() => showSize(anim.fileUrl)}
                           disabled={isDownloading}
                           onClick={() => handleItemClick(anim, "animation")}
                           className={`w-full p-2 text-sm text-left rounded-lg hover:bg-muted/50 transition-colors flex items-center justify-between group ${
@@ -449,7 +420,7 @@ export default function MascotContextMenu({ uiState, uiController, adminDefaults
               </>
             )}
           </div>
-        </motion.div>
+        </Motion.div>
       </AnimatePresence>
     </div>
   )
