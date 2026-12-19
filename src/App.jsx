@@ -4,7 +4,7 @@ import AppRoutes from "./routes/AppRoutes"
 
 import { SidebarProvider } from "@/context/SidebarContext"
 import ScrollToTop from "./components/common/navigation/ScrollToTop"
-import CookieNotice from "./components/common/auth/CookieNotice"
+import InstallPrompt from "./components/common/InstallPrompt"
 import MascotRoot from "./mascot/MascotRoot"
 
 const App = () => {
@@ -31,7 +31,7 @@ const App = () => {
       <ScrollToTop />
       <SidebarProvider>
         <AppRoutes />
-        <CookieNotice />
+        <InstallPrompt />
         <MascotRoot />
       </SidebarProvider>
     </BrowserRouter>

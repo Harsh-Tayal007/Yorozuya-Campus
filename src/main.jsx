@@ -40,7 +40,7 @@ const queryClient = new QueryClient({
 // cache; the persisted cache hydrates in the background once IDB responds.
 // This avoids any synchronous localStorage access on the main thread.
 function initPersister() {
-  import("@tanstack/react-query-persist-client").then(({ persistQueryClient }) =>
+  return import("@tanstack/react-query-persist-client").then(({ persistQueryClient }) =>
     import("@tanstack/query-async-storage-persister").then(({ createAsyncStoragePersister }) =>
       import("idb-keyval").then(({ get, set, del }) => {
         const persister = createAsyncStoragePersister({
@@ -57,15 +57,8 @@ function initPersister() {
         })
       })
     )
-  )
+  ).catch(() => { /* The live query client also works without persistence. */ })
 }
-
-// ── PWA install prompt ────────────────────────────────────────────────────────
-window.__pwaInstallPrompt = null
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault()
-  window.__pwaInstallPrompt = e
-})
 
 // ── Render immediately - don't block on persister init ───────────────────────
 ReactDOM.createRoot(document.getElementById("root")).render(

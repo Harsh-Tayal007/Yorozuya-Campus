@@ -1,7 +1,8 @@
 // src/components/common/navigation/UserSidebar.jsx
 import { useLocation, Link } from "react-router-dom"
 import { useEffect, useState, useCallback } from "react"
-import { Pin, PinOff, X, ChevronDown, Lock, Search } from "lucide-react"
+import { Download, Pin, PinOff, X, ChevronDown, Lock, Search } from "lucide-react"
+import { usePWAInstall } from "@/hooks/usePWAInstall"
 import { useSidebar } from "@/context/SidebarContext"
 import { useAuth } from "@/context/AuthContext"
 import {
@@ -49,6 +50,7 @@ export default function UserSidebar() {
     togglePin, handleSidebarLeave,
   } = useSidebar()
 
+  const { available, busy, install } = usePWAInstall()
   const location   = useLocation()
   const { user }   = useAuth()
   const isLoggedIn = !!user
@@ -292,6 +294,18 @@ export default function UserSidebar() {
             )
           })}
         </nav>
+
+        {visible && available && (
+          <div className="shrink-0 border-t border-border/50 p-2"
+            style={{ paddingBottom: "calc(8px + env(safe-area-inset-bottom, 0px))" }}>
+            <button type="button" disabled={busy} onClick={() => {
+              if (isMobile) setIsOpen(false)
+              install()
+            }} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl bg-blue-500/10 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-500/15 dark:text-blue-300">
+              <Download size={17} aria-hidden /> Install Unizuya
+            </button>
+          </div>
+        )}
 
         <LoginGateSheet
           isOpen={gateSheet.open}

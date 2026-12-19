@@ -1,33 +1,36 @@
 // src/components/common/CookieNotice.jsx
 
 import { useState, useEffect } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion as Motion, AnimatePresence } from "framer-motion"
 import { X, Cookie } from "lucide-react"
 import { Link } from "react-router-dom"
 
 const COOKIE_KEY = "unizuya_cookie_notice_dismissed"
 
-const CookieNotice = () => {
+const CookieNotice = ({ onDismissed }) => {
     const [visible, setVisible] = useState(false)
 
     useEffect(() => {
-        // Small delay so it doesn't flash on load
-        const timer = setTimeout(() => {
-            const dismissed = localStorage.getItem(COOKIE_KEY)
-            if (!dismissed) setVisible(true)
-        }, 1500)
+        try {
+            if (localStorage.getItem(COOKIE_KEY)) {
+                onDismissed(true)
+                return
+            }
+        } catch { /* The notice still works without local storage. */ }
+        const timer = setTimeout(() => setVisible(true), 1500)
         return () => clearTimeout(timer)
-    }, [])
+    }, [onDismissed])
 
     const dismiss = () => {
-        localStorage.setItem(COOKIE_KEY, "1")
+        try { localStorage.setItem(COOKIE_KEY, "1") } catch { /* Session only. */ }
         setVisible(false)
+        onDismissed(true)
     }
 
     return (
         <AnimatePresence>
             {visible && (
-                <motion.div
+                <Motion.div
                     initial={{ opacity: 0, y: 80 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 80 }}
@@ -72,13 +75,14 @@ const CookieNotice = () => {
                     {/* Close */}
                     <button
                         onClick={dismiss}
+                        aria-label="Dismiss cookie notice"
                         className="shrink-0 p-1 rounded-lg text-slate-400 hover:text-slate-600
                        dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10
                        transition-colors duration-150"
                     >
                         <X size={14} />
                     </button>
-                </motion.div>
+                </Motion.div>
             )}
         </AnimatePresence>
     )
