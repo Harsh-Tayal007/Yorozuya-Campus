@@ -1,0 +1,4 @@
+name = "unizuya-delete-account"
+main = "index.js"
+compatibility_date = "2026-03-28"
+keep_vars = true
