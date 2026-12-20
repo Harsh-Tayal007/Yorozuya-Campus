@@ -2,7 +2,7 @@
  * unizuya-delete-account — Cloudflare Worker
  *
  * Permanently deletes a user's account and all associated data.
- * Preserved: attendance_sessions, attendance_records, class_enrollments, classes, daily_stats
+ * Preserved: attendance_sessions, attendance_records, classes, daily_stats
  *
  * Request body: { jwt: string, targetUserId?: string }
  *   - jwt: from client's account.createJWT()
@@ -64,7 +64,8 @@ async function verifyJwt(jwt) {
       "X-Appwrite-JWT": jwt,
     },
   })
-  if (!res.ok) throw new Error("Invalid or expired JWT")
+  if (res.status === 401 || res.status === 403) return null
+  if (!res.ok) throw new Error("Identity service unavailable")
   return res.json()
 }
 
@@ -107,8 +108,7 @@ async function wipeReply(env, docId) {
 export default {
   async fetch(request, env) {
 
-    console.log("method:", request.method)
-    console.log("APPWRITE_API_KEY set:", !!env.APPWRITE_API_KEY)
+    if (new URL(request.url).pathname !== "/") return json({ error: "Unknown route" }, 404)
     if (request.method === "OPTIONS") {
       return new Response(null, {
         headers: {
@@ -129,23 +129,26 @@ export default {
       const body = await request.json()
       jwt = body.jwt
       targetUserId = body.targetUserId ?? null
-      if (!jwt) throw new Error("jwt missing")
+      if (typeof jwt !== "string" || !jwt) return json({error:"Authentication required"}, 401)
+      if (targetUserId !== null && (typeof targetUserId !== "string" ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/.test(targetUserId))) {
+        return json({error:"Invalid account ID"}, 400)
+      }
     } catch (e) {
       return json({ error: e.message }, 400)
     }
 
     // ── Main deletion logic ───────────────────────────────────────────────────
     try {
-      console.log("body received:", { jwt: !!jwt, targetUserId })
       // 1. Verify JWT → identify requester
       const account = await verifyJwt(jwt)
+      if (!account?.$id) return json({ error: "Please sign in again" }, 401)
       const requesterId = account.$id
 
       // 2. Determine whose account to delete
       let userId
       if (targetUserId) {
-        // Admin path — verify requester has admin/owner role
-        if (typeof targetUserId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/.test(targetUserId)) return json({error:"Invalid account ID"}, 400)
+        // Labels are issued by Appwrite's privileged Users API.
         if (!account.labels?.includes("account-deletion-admin")) {
           return json({ error: "Forbidden: admin role required" }, 403)
         }
