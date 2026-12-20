@@ -9,8 +9,8 @@ const validId = value => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-
 const deny = (status = 403) => { throw Object.assign(new Error(), {status}) }
 
 async function api(path, method, body, headers) {
-  const resp = await fetch(endpoint + path, {method, redirect:"error",
-    headers:{"Content-Type":"application/json","X-Appwrite-Project":project,...headers},
+  const resp = await fetch(endpoint + path, {method, redirect:"manual",
+    headers:{"Content-Type":"application/json","X-Appwrite-Project":project,"X-Appwrite-Response-Format":"1.6.0",...headers},
     body:body === undefined ? undefined : JSON.stringify(body)})
   if (!resp.ok) deny(resp.status)
   return resp.status === 204 ? null : resp.json()
@@ -61,7 +61,8 @@ export async function handleProfile(request, env) {
   const reply = (data, status = 200) => Response.json(data,{status,headers})
   if (request.method === "OPTIONS") return new Response(null,{headers})
   if (request.method !== "POST") return reply({error:"Use POST"},405)
-  const key = {"X-Appwrite-Key":env.APPWRITE_API_KEY}
+  if (Number(request.headers.get("Content-Length"))>65536) return reply({error:"Request too large"},413)
+  const key = {"X-Appwrite-Key":env.APPWRITE_API_KEY?.trim()}
   const login = new URL(request.url).pathname === "/username-login"
   try {
     const data = await request.json()
@@ -111,7 +112,7 @@ export async function handleProfile(request, env) {
       if (typeof patch.username !== "string" || !/^[a-z0-9_.-]{1,64}$/.test(patch.username)) deny(400)
       if ((await api(query(documents,[eq("username",patch.username),limit(1)]),"GET",undefined,key)).total) deny(409)
       return reply(await api(documents,"POST",{documentId:user.$id,data:{...safe,userId:user.$id,email:user.email,
-        username:patch.username,role:"user",accountType:patch.accountType === "teacher" ? "teacher" : "student",
+        username:patch.username,role:"user",accountType:user.labels?.includes("teacher") ? "teacher" : "student",
         emailVerified:user.emailVerification === true},permissions:[]},key))
     }
     if (data.op !== "update") deny(400)
@@ -119,15 +120,16 @@ export async function handleProfile(request, env) {
     const fields = Object.keys(patch)
     if (fields.length && fields.every(k=>counterFields.has(k))) return reply(view(await refreshCounters(row,key,fields)))
     if (admin && fields.every(k=>["role","ui_prefs_locked","ui_prefs_reset_at"].includes(k))) {
-      if ("role" in patch && (row.userId === user.$id || !["user","moderator","admin"].includes(patch.role))) deny()
+      if ("role" in patch && (row.userId === user.$id || !["user","moderator","teacher","admin"].includes(patch.role))) deny()
     } else {
       if (row.userId !== user.$id) deny()
       if (!fields.every(k=>editable.has(k) || k === "accountType" || k === "emailVerified")) deny()
       if ("emailVerified" in patch) patch.emailVerified = user.emailVerification === true
-      if ("accountType" in patch && !["student","teacher"].includes(patch.accountType)) deny()
+      if ("accountType" in patch && !(patch.accountType === "student" || (patch.accountType === "teacher" && (user.labels?.includes("teacher") || row.role === "teacher")))) deny()
     }
     return reply(await api(documents+"/"+data.id,"PATCH",{data:patch},key))
   } catch (err) {
+    if (!err.status || err.status >= 500) console.error("Profile service failure", err.name, err.status || "internal", err.stack?.split("\n").slice(1,3).map(line=>line.match(/[a-zA-Z0-9_.-]+\.js:\d+:\d+/)?.[0] || "runtime"))
     const status = err.status === 429 ? 429 : login ? 401 : err.status || 503
     return reply({error:status === 429 ? "Too many attempts. Please try later." : login ? "Invalid username or password." : "Profile request could not be completed."},status)
   }

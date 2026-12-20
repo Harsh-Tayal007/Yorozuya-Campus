@@ -1,3 +1,4 @@
+import { uploadImage } from "@/lib/uploadImage"
 ﻿import { databases } from "@/lib/appwrite"
 import { Query, ID } from "appwrite"
 
@@ -24,17 +25,8 @@ export const getUserByUsername = async (username) => {
 
 // ── Avatar upload ─────────────────────────────────────────────────────────────
 export const uploadAvatar = async (file) => {
-  const formData = new FormData()
-  formData.append("file", file)
-  formData.append("upload_preset", "forum_images")
-  formData.append("folder", "avatars")
-  const res = await fetch(
-    "https://api.cloudinary.com/v1_1/df5zdmtiz/image/upload",
-    { method: "POST", body: formData }
-  )
-  if (!res.ok) throw new Error("Avatar upload failed")
-  const data = await res.json()
-  return { avatarUrl: data.secure_url, avatarPublicId: data.public_id }
+  const image = await uploadImage(file)
+  return { avatarUrl: image.url, avatarPublicId: image.publicId }
 }
 
 // ── Follow ────────────────────────────────────────────────────────────────────

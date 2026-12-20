@@ -30,7 +30,7 @@ import { deleteAccountPermanently } from "@/services/user/deleteAccountService"
 
 import { changeUsername } from "@/services/user/changeUsernameService"
 import { generateUsernameCandidate, isUsernameAvailable } from "@/services/admin/authService"
-import { upsertSavedAccount } from "@/lib/savedAccounts"
+import { upsertSavedAccount, removeSavedAccount, vaultRemove } from "@/lib/savedAccounts"
 import AssetCacheManager from "@/mascot/AssetCacheManager"
 
 const formatBytes = (bytes, decimals = 2) => {
@@ -547,8 +547,11 @@ const AccountTab = ({ user }) => {
   // ── Delete account ────────────────────────────────────────────────────────
   const handleDeleteAccount = async () => {
     await deleteAccountPermanently()
-    toast.success("Your account has been permanently deleted.")
-    setTimeout(() => { window.location.replace("/") }, 800)
+    removeSavedAccount(user.$id)
+    vaultRemove(user.$id)
+    try { sessionStorage.removeItem("uz_session_v1") } catch { /* Storage may be restricted. */ }
+    toast.success("Your account deletion request was accepted.")
+    setTimeout(() => { window.location.replace("/account-deletion") }, 800)
   }
 
   if (identityLoading) {

@@ -100,6 +100,14 @@ export class Ledger {
     return { ...publicDay(today ?? emptyDay(date)), ...counts, tracking_since: since, top_token_users: top }
   }
 
+  forgetAccount(userId) {
+    this.storage.transactionSync(() => {
+      // Keep historical distinct-user counts without retaining the account ID.
+      this.run("UPDATE users SET userId=? WHERE userId=?", "[deleted]:" + crypto.randomUUID(), userId)
+      this.run("DELETE FROM scans WHERE userId=?", userId)
+    })
+  }
+
   history(now) {
     return this.run("SELECT * FROM days WHERE date >= ? AND date < ? ORDER BY date DESC",
       utcDay(now, -29), utcDay(now)).map(publicDay)

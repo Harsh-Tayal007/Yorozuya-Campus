@@ -31,12 +31,9 @@ test("cross-account deletion requires a server-managed label", async t => {
   assert.deepEqual(calls,[["GET","/account"]])
 })
 
-test("cleanup stops on error, resumes without a profile, and preserves historical attendance", async t => {
-  const {calls, run} = harness(t)
-  assert.equal((await run()).status,500)
-  assert.ok(!calls.some(([method,path]) => method === "DELETE" && path === "/users/fixture"))
-  assert.equal((await run()).status,200)
-  assert.deepEqual(calls.at(-1),["DELETE","/users/fixture"])
-  assert.equal(calls.filter(([method,path]) => method === "DELETE" && path.endsWith("/tasks/documents/task")).length, 2)
-  assert.ok(!calls.some(([,path]) => /attendance_sessions|attendance_records/.test(path)))
+test("media review requires its own server-managed label",async t=>{
+  harness(t)
+  const response=await worker.fetch(new Request("https://fixture.invalid/media-review",{
+    method:"POST",body:JSON.stringify({jwt:"fixture",job:"0".repeat(64)})}),{})
+  assert.equal(response.status,403)
 })

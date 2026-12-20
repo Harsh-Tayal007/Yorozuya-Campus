@@ -118,3 +118,16 @@ test("Cloudflare live zero survives a separate KV failure and email usage reads 
   assert.deepEqual(q.cloudflare, { live: true, kv: null, today: 0, monthly: 24 })
   assert.deepEqual(q.resend, { live: true, monthly: 2, daily: 1 })
 })
+
+test("account deletion removes identifying scan rows and preserves totals on retry", t => {
+  const ledger = fixture(t)
+  ledger.ingest(parseEvents([{...view,id:"fixture-scan",type:"gemini",userId:"fixture",tool:"cgpa",tokens:30}],now))
+  const before = ledger.snapshot(now)
+  ledger.forgetAccount("fixture")
+  ledger.forgetAccount("fixture")
+  const after = ledger.snapshot(now)
+  assert.equal(after.active_users,before.active_users)
+  assert.equal(after.gemini_tokens_total,before.gemini_tokens_total)
+  assert.equal(after.top_token_users.length,0)
+  assert.equal(ledger.run("SELECT * FROM users WHERE userId=?", "fixture").length,0)
+})

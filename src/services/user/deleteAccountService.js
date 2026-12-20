@@ -30,10 +30,11 @@ export const deleteAccountPermanently = async (targetUserId = null) => {
 
     const data = await readJsonSafe(res)
 
-    if (!res.ok || !data.success) {
+    if (!res.ok || !data.receipt || !data.job) {
       throw new Error(data.error ?? "Account deletion failed")
     }
 
+    try { sessionStorage.setItem("uz_deletion_receipt",JSON.stringify({job:data.job,receipt:data.receipt})) } catch { /* cleanup is already queued */ }
     return data
   } catch (err) {
     if (isWorkerUnavailableError(err)) {
@@ -41,4 +42,13 @@ export const deleteAccountPermanently = async (targetUserId = null) => {
     }
     throw err
   }
+}
+
+export async function readDeletionStatus() {
+  const saved = JSON.parse(sessionStorage.getItem("uz_deletion_receipt") || "null")
+  if (!saved) throw new Error("No receipt")
+  const response = await fetch(new URL("/deletion-status",DELETE_ACCOUNT_WORKER_URL),{
+    method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(saved)})
+  if (!response.ok) throw new Error("Status unavailable")
+  return response.json()
 }

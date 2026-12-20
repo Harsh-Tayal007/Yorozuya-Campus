@@ -11,7 +11,7 @@ import { deleteAccountPermanently } from "@/services/user/deleteAccountService"
 import { useAuth } from "@/context/AuthContext"
 import { ROLES } from "@/config/roles"
 import { CustomSelect } from "@/components/admin/CustomSelect"
-import { logRoleChanged, logAccountDeleted } from "@/services/admin/auditLogService"
+import { logRoleChanged } from "@/services/admin/auditLogService"
 
 const ROLE_CONFIG = {
   admin: { label: "Admin", color: "#ef4444", bg: "bg-red-500/10", text: "text-red-500", icon: Shield },
@@ -167,12 +167,7 @@ export default function UserRolesAdmin() {
     try {
       setDeleteLoading(true)
       await deleteAccountPermanently(deleteTarget.userId)
-      toast.success(`${deleteTarget.username}'s account has been permanently deleted.`)
-      await logAccountDeleted({
-        actor: { $id: user.$id, username: user.username },
-        targetUserId: deleteTarget.userId,
-        targetUsername: deleteTarget.username,
-      }).catch(() => { })
+      toast.success("Account deletion was queued. Cleanup continues on the server.")
       setDeleteTarget(null)
       queryClient.invalidateQueries({ queryKey: ["admin-users"] })
     } catch (err) {

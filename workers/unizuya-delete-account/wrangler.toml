@@ -7,3 +7,15 @@ keep_vars = true
 name = "LOGIN_LIMIT"
 namespace_id = "10073"
 simple = { limit = 10, period = 60 }
+
+[[durable_objects.bindings]]
+name = "DELETIONS"
+class_name = "DeletionJob"
+[[migrations]]
+tag = "deletion-jobs-v1"
+new_sqlite_classes = ["DeletionJob"]
+
+[[durable_objects.bindings]]
+name = "STATS_COUNTER"
+class_name = "StatsCounter"
+script_name = "unizuya-stats"

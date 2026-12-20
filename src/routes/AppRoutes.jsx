@@ -51,6 +51,7 @@ const PrivacyPolicy       = lazy(() => import("@/pages/auth/PrivacyPolicy"))
 /* Auth */
 const Login           = lazy(() => import("@/pages/auth/Login"))
 const Signup          = lazy(() => import("@/pages/auth/Signup"))
+const DeletionStatus = lazy(() => import("@/pages/auth/DeletionStatus"))
 const OAuthCallback   = lazy(() => import("@/pages/auth/OAuthCallback"))
 const ForgotPassword  = lazy(() => import("@/pages/auth/ForgotPassword"))
 const ResetPassword   = lazy(() => import("@/pages/auth/ResetPassword"))
@@ -188,6 +189,7 @@ const AppRoutes = () => (
         {/* ─── Auth routes ─── */}
         <Route path="/login"          element={<PublicRoute><Login /></PublicRoute>} />
         <Route path="/signup"         element={<PublicRoute><Signup /></PublicRoute>} />
+        <Route path="/account-deletion" element={<DeletionStatus />} />
         <Route path="/oauth/callback" element={<OAuthCallback />} />
 
         {/* ─── 🔒 Authenticated user routes ─── */}

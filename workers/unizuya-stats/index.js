@@ -11,6 +11,7 @@ export class StatsCounter extends DurableObject {
   }
 
   ingest(events) { this.ledger.ingest(events) }
+  forgetAccount(userId) { this.ledger.forgetAccount(userId) }
   snapshot(now) { return this.ledger.snapshot(now) }
   history(now) { return this.ledger.history(now) }
 
