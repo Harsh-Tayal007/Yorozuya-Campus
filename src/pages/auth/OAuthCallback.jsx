@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react"
 import { useNavigate } from "react-router-dom"
-import { account, databases } from "@/lib/appwrite"
+import { databases } from "@/lib/appwrite"
+import { finishGoogleLogin } from "@/services/auth/googleLogin"
 import { ID, Query } from "appwrite"
 import { USERS_COLLECTION_ID } from "@/config/appwrite"
 import { generateAvailableUsername } from "@/services/admin/authService"
@@ -22,8 +23,7 @@ const OAuthCallback = () => {
     
     const handleCallback = async () => {
       try {
-        await new Promise(r => setTimeout(r, 800))
-        const accountUser = await account.get()
+        const accountUser = await finishGoogleLogin()
 
         // ── helper: save & redirect ────────────────────────────────────────
         const saveAndRedirect = (doc) => {

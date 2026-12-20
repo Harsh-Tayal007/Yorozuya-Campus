@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { useNavigate, useLocation, Link } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { account } from "@/lib/appwrite"
+import { startGoogleLogin } from "@/services/auth/googleLogin"
 import { resolveLoginEmail } from "@/services/admin/authService"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -13,11 +14,7 @@ import { Check } from "lucide-react"
 
 // ── OAuth handlers ────────────────────────────────────────────────────────────
 const loginWithGoogle = () => {
-  account.createOAuth2Session(
-    "google",
-    `${window.location.origin}/oauth/callback`,
-    `${window.location.origin}/login`
-  )
+  startGoogleLogin("/login")
 }
 
 const OrDivider = () => (

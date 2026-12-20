@@ -188,8 +188,10 @@ export const AuthProvider = ({ children }) => {
       setUserDocId(userDoc.$id)
       setAuthStatus(true)
       writeSessionCache(user, userDoc.role)
-    } catch {
-      // Session expired - clear cache and update UI
+    } catch (err) {
+      // A network interruption during background refresh does not end a session.
+      if (err instanceof TypeError || err?.code === 0 || err?.code === 429 || err?.code >= 500) return
+      // Session or access is no longer valid.
       clearSessionCache()
       setAuthStatus(false)
       setCurrentUser(null)

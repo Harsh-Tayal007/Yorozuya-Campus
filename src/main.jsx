@@ -79,9 +79,11 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <Toaster 
       position="bottom-right" 
       toastOptions={{ 
-        duration: 3500, 
+        duration: 5000,
         className: "border-border shadow-2xl backdrop-blur-xl bg-card text-foreground",
         classNames: {
+          title: "!text-foreground font-semibold break-words",
+          description: "!text-foreground !opacity-90 !leading-relaxed break-words",
           toast: "group !bg-card !backdrop-blur-xl !border-border !shadow-2xl rounded-2xl flex items-center p-4 gap-3 text-sm font-medium !text-foreground",
           success: "!text-emerald-400 [&>svg]:!text-emerald-400",
           error: "!text-destructive [&>svg]:!text-destructive",

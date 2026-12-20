@@ -8,7 +8,7 @@ import {
   ChevronDown, Loader2, RefreshCw, BookOpen,
 } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
-import { account } from "@/lib/appwrite"
+import { startGoogleLogin } from "@/services/auth/googleLogin"
 import {
   resolveLoginEmail,
   generateUsernameCandidate,
@@ -428,11 +428,7 @@ export default function AuthModal({ open, mode, onClose, onSwitch }) {
   }, [signupData.branchId]) // eslint-disable-line
 
   const loginWithGoogle = () => {
-    account.createOAuth2Session(
-      "google",
-      `${window.location.origin}/oauth/callback`,
-      `${window.location.origin}/`,
-    )
+    startGoogleLogin("/")
   }
 
   const handleLogin = async (e) => {

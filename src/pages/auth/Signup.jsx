@@ -3,7 +3,7 @@ import { motion } from "framer-motion"
 import { Card, CardContent } from "@/components/ui/card"
 import { Check, GraduationCap, BookOpen } from "lucide-react"
 import { Link, useSearchParams } from "react-router-dom"
-import { account } from "@/lib/appwrite"
+import { startGoogleLogin } from "@/services/auth/googleLogin"
 
 import AccountStep from "./AccountStep"
 import AcademicStep from "./AcademicStep"
@@ -17,11 +17,7 @@ import { getProgramsByUniversity } from "@/services/university/programService"
 import { getBranchesByProgram } from "@/services/university/branchService"
 
 const signupWithGoogle = () => {
-  account.createOAuth2Session(
-    "google",
-    `${window.location.origin}/oauth/callback`,
-    `${window.location.origin}/signup`
-  )
+  startGoogleLogin("/signup")
 }
 
 const GoogleIcon = () => (

@@ -142,8 +142,16 @@
     <link rel="canonical" href="https://unizuya.in" />
 
     <!-- Google AdSense -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3688032090596910"
-         crossorigin="anonymous"></script>
+    <meta name="referrer" content="strict-origin" />
+    <script>
+      if (!["/oauth/callback", "/reset-password", "/verify-email"].includes(location.pathname.replace(/\/$/, ""))) {
+        const ads = document.createElement("script");
+        ads.async = true;
+        ads.crossOrigin = "anonymous";
+        ads.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3688032090596910";
+        document.head.appendChild(ads);
+      }
+    </script>
   </head>
   <body>
     <div id="root">
