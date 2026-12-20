@@ -145,7 +145,7 @@ const Login = () => {
     if (!isSwitch && !privacyAccepted) { setPrivacyError(true); return }
     setLoading(true); setError(null)
     try {
-      const resolvedEmail = await resolveLoginEmail(form.identifier.trim())
+      const resolvedEmail = await resolveLoginEmail(form.identifier.trim(), form.password)
       await login({ email: resolvedEmail, password: form.password })
       if (window.PasswordCredential) {
         try {

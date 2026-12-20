@@ -1,3 +1,4 @@
+import { handleProfile } from "./profile.js"
 /**
  * unizuya-delete-account — Cloudflare Worker
  *
@@ -108,7 +109,9 @@ async function wipeReply(env, docId) {
 export default {
   async fetch(request, env) {
 
-    if (new URL(request.url).pathname !== "/") return json({ error: "Unknown route" }, 404)
+    const path = new URL(request.url).pathname
+    if (path === "/profile" || path === "/username-login") return handleProfile(request, env)
+    if (path !== "/") return json({ error: "Unknown route" }, 404)
     if (request.method === "OPTIONS") {
       return new Response(null, {
         headers: {

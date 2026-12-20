@@ -2,3 +2,8 @@ name = "unizuya-delete-account"
 main = "index.js"
 compatibility_date = "2026-03-28"
 keep_vars = true
+
+[[ratelimits]]
+name = "LOGIN_LIMIT"
+namespace_id = "10073"
+simple = { limit = 10, period = 60 }

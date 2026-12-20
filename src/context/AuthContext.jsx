@@ -273,6 +273,7 @@ export const AuthProvider = ({ children }) => {
     try { await account.deleteSession("current") } catch { /* ignore */ }
 
     const authUser  = await account.create(ID.unique(), email, password, name)
+    await account.createEmailPasswordSession(email, password)
     const username  = data.username?.trim() || await generateAvailableUsername(name)
 
     await databases.createDocument(DATABASE_ID, USERS_TABLE_ID, ID.unique(), {
@@ -284,7 +285,6 @@ export const AuthProvider = ({ children }) => {
     })
 
     statsBatcher.push({ type: "signup" })
-    await account.createEmailPasswordSession(email, password)
     const loggedInUser = await account.get()
 
     try {

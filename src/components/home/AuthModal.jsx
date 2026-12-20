@@ -436,7 +436,7 @@ export default function AuthModal({ open, mode, onClose, onSwitch }) {
     if (!loginForm.identifier || !loginForm.password) { setError("Please fill in all fields."); return }
     setLoading(true); setError(null)
     try {
-      const email = await resolveLoginEmail(loginForm.identifier.trim())
+      const email = await resolveLoginEmail(loginForm.identifier.trim(), loginForm.password)
       await login({ email, password: loginForm.password })
       onClose(); navigate("/dashboard")
     } catch (err) {

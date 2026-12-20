@@ -38,16 +38,16 @@ export const getCurrentUser = async () => {
  * If the identifier contains "@" it's treated as an email and returned as-is.
  * Otherwise it's looked up as a username in the users collection.
  */
-export const resolveLoginEmail = async (identifier) => {
+export const resolveLoginEmail = async (identifier, password) => {
   const trimmed = identifier.trim()
   if (trimmed.includes("@")) return trimmed
-
-  const res = await databases.listDocuments(DATABASE_ID, USERS_TABLE_ID, [
-    Query.equal("username", trimmed.toLowerCase()),
-  ])
-
-  if (res.total === 0) throw new Error("No account found with that username.")
-  return res.documents[0].email
+  const endpoint = new URL("/username-login", import.meta.env.VITE_DELETE_ACCOUNT_WORKER_URL)
+  const response = await fetch(endpoint, { method: "POST", redirect: "error", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: trimmed, password }) })
+  const result = await response.json()
+  if (!response.ok || !result.email) throw new Error(result.error || "Sign-in failed.")
+  return result.email
 }
 
 /**

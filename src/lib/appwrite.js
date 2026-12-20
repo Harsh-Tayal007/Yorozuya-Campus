@@ -1,3 +1,4 @@
+import { withPrivateProfiles } from "./profileDatabase"
 import { Client, Account, Databases, Storage, Functions, ID, Query } from "appwrite";
 
 const client = new Client()
@@ -5,7 +6,7 @@ const client = new Client()
   .setProject(import.meta.env.VITE_APPWRITE_PROJECT_ID);
 
 export const account = new Account(client);
-export const databases = new Databases(client);
+export const databases = withPrivateProfiles(new Databases(client), account);
 export const storage = new Storage(client);
 export const functions = new Functions(client);   // ✅ ADD THIS
 
