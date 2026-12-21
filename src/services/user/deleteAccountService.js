@@ -20,21 +20,24 @@ export const deleteAccountPermanently = async (targetUserId = null) => {
   if (targetUserId) body.targetUserId = targetUserId
 
   try {
-    const res = await fetchCloudflareWorker(DELETE_ACCOUNT_WORKER_URL, {
-      timeoutMs: 12_000,
-      workerName: "Delete-account worker",
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    })
-
-    const data = await readJsonSafe(res)
-
-    if (!res.ok || !data.receipt || !data.job) {
-      throw new Error(data.error ?? "Account deletion failed")
+    const options = {
+      timeoutMs: 12_000, workerName: "Delete-account worker", method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     }
-
-    try { sessionStorage.setItem("uz_deletion_receipt",JSON.stringify({job:data.job,receipt:data.receipt})) } catch { /* cleanup is already queued */ }
+    const prep = await fetchCloudflareWorker(new URL("/deletion-prepare", DELETE_ACCOUNT_WORKER_URL), options)
+    const receipt = await readJsonSafe(prep)
+    if (!prep.ok || !receipt.job || !receipt.receipt) throw new Error(receipt.error || "Could not prepare deletion.")
+    // Persist the read-only receipt before the irreversible request.
+    sessionStorage.setItem("uz_deletion_receipt", JSON.stringify({job:receipt.job,receipt:receipt.receipt}))
+    let res
+    try { res = await fetchCloudflareWorker(DELETE_ACCOUNT_WORKER_URL, options) }
+    catch (err) {
+      const status = await readDeletionStatus().catch(() => null)
+      if (status && status.state !== "prepared") return status
+      throw err
+    }
+    const data = await readJsonSafe(res)
+    if (!res.ok || !data.receipt || data.job !== receipt.job) throw new Error(data.error || "Account deletion failed.")
     return data
   } catch (err) {
     if (isWorkerUnavailableError(err)) {

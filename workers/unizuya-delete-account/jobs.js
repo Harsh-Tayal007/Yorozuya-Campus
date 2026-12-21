@@ -75,7 +75,7 @@ export class DeletionJob {
         return Response.json({ok:true})
       }
       if(op==="upload") {
-        if(job) return Response.json({error:"Deletion in progress"},{status:409})
+        if(job && job.state!=="prepared") return Response.json({error:"Deletion in progress"},{status:409})
         const publicId="unizuya/accounts/"+uid+"/"+crypto.randomUUID()
         const params={public_id:publicId,overwrite:"false",timestamp:String(Math.floor(Date.now()/1000))}
         const signed=await signature(params,this.env.CLOUDINARY_API_SECRET)
@@ -83,17 +83,26 @@ export class DeletionJob {
         return Response.json({url:"https://api.cloudinary.com/v1_1/"+id(this.env.CLOUDINARY_CLOUD_NAME)+"/image/upload",
           fields:{...params,signature:signed,api_key:this.env.CLOUDINARY_API_KEY}})
       }
-      if(op==="start" && !job) {
-        job={uid,createdAt,stage:-1,state:"pending",receipt:crypto.randomUUID()+crypto.randomUUID(),failures:0}
-        await this.store.transaction(async tx=>{await tx.put("job",job);await tx.setAlarm(Date.now()+100)})
-      }
-      if(!job || op!=="start" && receipt!==job.receipt) return Response.json({error:"Unknown receipt"},{status:404})
+      if(op==="prepare" || op==="start") {
+        if(!job) {
+          job={uid,createdAt,stage:-1,state:"prepared",receipt:crypto.randomUUID()+crypto.randomUUID(),failures:0}
+          await this.store.transaction(async tx=>{await tx.put("job",job);await tx.setAlarm(Date.now()+day)})
+        }
+        if(op==="start" && job.state==="prepared") {
+          job.state="pending"
+          await this.store.transaction(async tx=>{await tx.put("job",job);await tx.setAlarm(Date.now()+100)})
+        }
+      } else if(!job || receipt!==job.receipt) return Response.json({error:"Unknown receipt"},{status:404})
       return Response.json({state:job.state, retrying:job.failures>0,receipt:job.receipt,success:job.state==="complete",mediaPending:!!job.mediaPending})
     })
   }
   async alarm() {
     const job=await this.store.get("job")
     if(!job) return
+    if(job.state==="prepared") {
+      await this.store.transaction(async tx=>{if((await tx.get("job"))?.state==="prepared") await tx.delete("job")})
+      return
+    }
     if(job.state==="complete" || job.state==="media_review") {
       if(job.state==="complete") await this.store.deleteAll()
       return

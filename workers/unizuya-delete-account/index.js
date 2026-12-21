@@ -30,7 +30,7 @@ export default {
 
     const path = new URL(request.url).pathname
     if (path === "/profile" || path === "/username-login") return handleProfile(request, env)
-    if (!["/","/deletion-status","/upload-ticket","/media-review"].includes(path)) return json({ error: "Unknown route" }, 404)
+    if (!["/","/deletion-prepare","/deletion-status","/upload-ticket","/media-review"].includes(path)) return json({ error: "Unknown route" }, 404)
     if (request.method === "OPTIONS") {
       return new Response(null, {
         headers: {
@@ -110,7 +110,7 @@ export default {
       if (path === "/upload-ticket" && !(await env.LOGIN_LIMIT.limit({key:"upload:"+userId})).success) return json({error:"Upload limit reached"},429)
       const job=env.DELETIONS.idFromName(userId+"|"+identity.$createdAt)
       const result=await env.DELETIONS.get(job).fetch("https://job/",{method:"POST",body:JSON.stringify({
-        op:path==="/upload-ticket"?"upload":"start",uid:userId,createdAt:identity.$createdAt})})
+        op:path==="/upload-ticket"?"upload":path==="/deletion-prepare"?"prepare":"start",uid:userId,createdAt:identity.$createdAt})})
       return json({...await result.json(),job:job.toString()},result.status)
     } catch (err) {
       return json({ success: false, error: err.message === "Media ownership review required" ? err.message : "Account cleanup did not finish. Please retry." }, 500)

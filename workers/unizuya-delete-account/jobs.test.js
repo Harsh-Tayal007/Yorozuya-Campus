@@ -47,7 +47,11 @@ test("a persisted deletion survives failure and a restart; attendance and unveri
     return new Response(null,{status:204})
   })
   const start={op:"start",uid:"fixture",createdAt:"generation"}
+  const prepared=await call({...start,op:"prepare"})
+  assert.equal(prepared.state,"prepared")
+  assert.equal(identity.status,true)
   const result=await call(start)
+  assert.equal(result.receipt,prepared.receipt)
   assert.equal((await call(start)).receipt,result.receipt)
   assert.equal((await call({op:"status",receipt:"wrong"})).error,"Unknown receipt")
   for(let i=0;i<80 && identity;i++)await fresh().alarm()

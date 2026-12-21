@@ -9,6 +9,7 @@ export default function DeletionStatus() {
       try {
         const result=await readDeletionStatus()
         if(closed) return
+        if(result.state==="prepared") return setMessage("Deletion has not started. Return to account settings to submit the request.")
         if(result.state==="complete") return setMessage("Your account deletion is complete. Attendance history is preserved.")
         if(result.state==="media_review") return setMessage("Your account and profile have been removed. Older media is awaiting ownership review.")
         setMessage("Account cleanup is in progress. It will continue if you close this page.")
